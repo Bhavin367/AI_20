@@ -677,6 +677,24 @@ fit on one graph) and the table as experiments.csv. Diverged runs are named in t
 legend instead of being plotted. Parameter counts are included because a bigger
 network has more capacity, which does not make it a better design.
 
+Final training choices
+FINAL in Neural/main.py uses Adam with a learning rate of 0.001 and a full batch of all
+300 samples, based on experiments.csv and experiments.png.
+
+Learning rate: too low learns slowly (Adam 0.0001 ends at 0.0006544, GD 0.01 at
+0.0069196), while too high overshoots: Adam 0.1 oscillates (0.0016597), Adam 0.01 keeps
+spiking (it dips lower between spikes but ends at 0.0001322), and GD 5.0 diverges.
+Adam 0.001 gives a smooth curve and the lowest final loss (0.0000949).
+
+Optimiser: with the same 3,000 updates, Adam 0.001 (0.0000949) beats Momentum 0.1
+(0.0001686) and GD 0.1 (0.0003754), because it adapts the step size for each weight
+as well as using momentum.
+
+Batch size: smaller batches end lower (64: 0.0000262, 32: 0.0000383, 8: 0.0000131),
+but they make far more updates (15,000 to 114,000 vs 3,000) and their loss curves are
+much noisier. With only 300 samples, full batch is fast, smooth and repeatable, and
+still reaches an average error of about 0.37 degrees.
+
 5. Limitations
 Smaller batches make more weight updates per epoch (batch 8 on 300 samples is 38
 updates, full batch is 1), so batch sizes are not compared on equal numbers of
