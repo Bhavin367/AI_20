@@ -51,6 +51,12 @@ w_lift , w_stride , w_slip = 1.0,1.0,1.0
 
 # parameters 
 
-population_size = 100  
+population_size = 200  
 n_genes = n_frames * n_legs * joints_per_leg  # 4 * 8 * 3 = 96
-generations = 200 
+generations = 1000
+
+
+# ablation study 
+
+ablation_population_size = 100   # smaller runs for the 5-seed comparison
+ablation_generations = 400

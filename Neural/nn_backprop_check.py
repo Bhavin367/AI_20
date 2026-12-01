@@ -10,6 +10,9 @@ Nothing runs on import. Use main.py.
 import matplotlib.pyplot as plt
 import numpy as np
 
+import os, sys
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   
+
 import neuralnetwork as nn
 
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"

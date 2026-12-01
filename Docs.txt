@@ -73,6 +73,8 @@ Preserves groups of joint angles during reproduction, helping maintain coordinat
 
 An alternative blx_crossover() is also implemented but is not used by default.
 
+In images/ga_ablation.png, block-uniform crossover and BLX-alpha finished almost identically over 5 seeds (mean cost 416.0 +/- 62.9 vs 416.7 +/- 97.9, well within one standard deviation), so block crossover was kept because it moves each leg's 3 joints together with lower variance.
+
 MUTATION: Gaussian and Block Reset
 ------------------------------------
 Functions: gaussian_mutation(), block_reset_mutation(), mutate()
@@ -90,6 +92,9 @@ Combines fine-tuning of existing solutions with larger random changes to explore
 The sigma_schedule() function gradually reduces mutation strength from 0.15 to 0.02 across generations.
 
 
+In images/ga_ablation.png, a fixed mutation step stalls around a mean cost of 1,372.1 (+/- 372.9), while the adaptive schedule continues improving to 416.0 (+/- 62.9) because larger early steps explore and smaller late steps fine-tune poses.
+
+
 ADDITIONAL EVOLUTION MECHANISMS
 -----------------------------------
 
@@ -104,23 +109,6 @@ The two individuals with the highest fitness are copied directly into the next g
 Justification:
 Elitism ensures that the best solutions found so far are not lost through genetic operations. However, keeping too many elite individuals can reduce population diversity and cause premature convergence.
 
-MIRRORED ENCODING
-----------------------
-
-Function: decode(half) (ga_mirror.py)
--------------------------------------
-
-Instead of evolving all eight legs independently, the mirrored implementation evolves only four legs. The remaining four legs are reconstructed using symmetry.
-
-The decode() function reshapes the chromosome into frames, applies the mirroring transformation to the joint angles, shifts the right legs by half a gait cycle and combines both sides into a complete gait.
-
-Justification:
-This reduces the chromosome size from 96 to 48 genes, reducing the search space and potentially making optimisation more efficient. It also encourages symmetrical movement.
-
-However, this introduces a trade-off: the algorithm cannot independently optimise all eight legs, meaning it loses the flexibility to discover asymmetric gait patterns.
-
-CHROSOME ENCODING
----------------------
 
 CHROMOSOME ENCODING
 ===================
@@ -163,6 +151,10 @@ EXPLANATION
 One chromosome is one full gait cycle: 4 frames x 8 legs x 3 joints = 96 genes,
 stored flat, frame after frame (genes 0-23 = frame 0, 24-47 = frame 1, and so on).
 Each block of 24 genes is one pose in the format the spider model takes.
+
+Genes are stored in degrees because they are much easier to read and sanity-check
+(e.g. "30 deg" vs "0.52 rad"), and are converted to radians once before passing into
+the spider model.
  
 We encode a whole cycle rather than one pose so the fitness function can judge how
 poses follow on from each other (lifting, stride, slipping), i.e. actual walking. We
@@ -179,13 +171,38 @@ whole legs from parent to child instead of splitting them up.
 Every gene is created within its joint limits (assumption 6), so every starting gait
 is made of physically possible poses.
  
+We chose 4 key frames as a balance between gait quality and search efficiency: fewer
+frames are not enough to form a complete lift-and-push step, while more frames bloat
+the chromosome (e.g. 8 frames = 192 genes), enlarging the search space and slowing GA
+convergence. The downside of using 4 frames is that straight-line interpolation joins
+key frames with sharp corners (visible in Neural/results/predicted_vs_target.png).
+
+
 Functions:
   generate_genome()      random chromosome, every gene within its joint limits
-  generate_population()  population of chromosomes (100 x 96)
+  generate_population()  population of chromosomes (200 x 96)
   to_frames()            96 genes -> (4 frames, 8 legs, 3 joints)
   from_frames()          the reverse
+
+MIRRORED ENCODING
+----------------------
+
+Function: decode(half) (ga_mirror.py)
+-------------------------------------
+
+Instead of evolving all eight legs independently, the mirrored implementation evolves only four legs. The remaining four legs are reconstructed using symmetry.
+
+The decode() function reshapes the chromosome into frames, applies the mirroring transformation to the joint angles, shifts the right legs by half a gait cycle and combines both sides into a complete gait.
+
+Justification:
+This reduces the chromosome size from 96 to 48 genes, reducing the search space and making optimisation more efficient. It also encourages symmetrical movement.
+
+In images/fitness.png, the 48-gene mirrored version reaches a best cost of about 290 after 1000 generations, compared with about 10,000 for the 96-gene encoding.
+
+However, this introduces a trade-off: the algorithm cannot independently optimise all eight legs, meaning it loses the flexibility to discover asymmetric gait patterns.
+
  
- NEURAL NETWORK (neuralnetwork.py)
+NEURAL NETWORK (neuralnetwork.py)
 =================================
  
 ASSUMPTIONS
@@ -266,9 +283,12 @@ save_model() stores every layer's weights and biases, plus the activation used, 
 one .npz file, so the trained network can be reloaded with load_model() and used
 without retraining.
 
-Neural Network (neural.network.py)
-NEURAL NETWORK TRAINING METHOD (nntrainingmethod.py)    
+
+NEURAL NETWORK TRAINING METHOD (nntrainingmethod.py)
+====================================================  
+
 ASSUMPTIONS
+-----------
 
 1. The network, forward pass, backpropagation and MSE loss come from
    neuralnetwork.py (nn.forward_with_cache, nn.backward, nn.mse_loss). This file only
