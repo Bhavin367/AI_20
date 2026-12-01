@@ -522,11 +522,68 @@ backpropagation can use whichever is chosen:
     relu     max(0, z), fast but made of straight-line pieces
 The derivatives are written in terms of each activation's output, which the forward
 pass already stores.
+
+Choice of activation function
+The three activation functions were compared on the [2, 64, 64, 24] network with Adam
+(learning rate 0.001) for 3,000 epochs:
+    ReLU      final loss 0.0000392
+    tanh      final loss 0.0000949   (selected for the final model)
+    sigmoid   final loss 0.0002329
+
+Sigmoid had the highest loss because its outputs are only between 0 and 1, so they are
+not centred on zero, which slows down the weight updates during training.
+
+ReLU reached a lower training loss than tanh. This is likely because the training data
+is made by joining the four key frames with straight lines, and ReLU is itself made of
+straight-line pieces, so it can follow the sharp corners of the data more closely.
+
+Even so, tanh was kept for the final model. It is centred on zero like the sine and
+cosine inputs, it avoids "dead" neurons (ReLU neurons can get stuck outputting zero),
+and it gives smooth curves across the whole cycle. In predicted_vs_target.png the
+network's dashed line sits almost exactly on top of the target for all 24 joints, with
+an average error of only about 0.37 degrees (the largest errors, up to about 4 degrees,
+are at the sharp key-frame corners).
+
+The output layer has no activation (it is linear), because the joint angles range from
+about -85 to +45 degrees (-1.5 to +0.8 radians), which is outside the range of both
+tanh (-1 to 1) and sigmoid (0 to 1).
+
  
 Weights start small and random, scaled by 1/sqrt(inputs) so signals do not grow or
 fade as they pass through the layers. ReLU uses sqrt(2/inputs) (He initialisation)
 because it sets about half its inputs to zero, so needs larger starting weights to
 keep the signal the same size. Biases start at zero.
+
+Final architecture (FINAL in Neural/main.py): [2, 64, 64, 24], 5,912 trainable parameters
+  - Input layer (2 neurons): takes the sine and cosine of the gait phase. Using these
+    means the end of the walking cycle joins smoothly back to the start, with no jump.
+  - Hidden layers (two layers of 64 neurons, tanh): these learn the coordinated
+    movement of all eight legs in the tetrapod gait.
+  - Output layer (24 neurons, no activation): outputs the joint angles for every leg
+    (8 legs x 3 joints) in radians, ordered L1..L4, R4..R1. Having no activation here
+    allows both positive and negative joint angles. The network predicts all 24
+    angles at once, so separate networks for each leg are not needed.
+
+Why [2, 64, 64, 24]? (Neural/results/experiments.csv and experiments.png)
+We trained five network configurations, each for 3,000 updates with the Adam
+optimiser, and compared their final loss (MSE, lower is better):
+    [2, 24]                    72 parameters    loss 0.0070645
+    [2, 8, 24]                240 parameters    loss 0.0020479
+    [2, 64, 24]             1,752 parameters    loss 0.0001800
+    [2, 64, 64, 24]         5,912 parameters    loss 0.0000949   (selected)
+    [2, 128, 128, 128, 24] 36,504 parameters    loss 0.0000334
+
+The simplest model, with no hidden layer, could not capture the rapid transitions
+between leg movements, so it had the highest loss. Adding hidden neurons improved
+performance a lot, and adding a second layer of 64 neurons nearly halved the loss
+again. Our chosen architecture has an average error of only about 0.37 degrees, both
+on the training data and on unseen in-between phases, and all its joint angles stay
+within their limits.
+
+Although the largest network reached a loss about three times lower, it needed over
+six times as many parameters, making it slower and more likely to overfit given the
+small dataset of 300 samples. The [2, 64, 64, 24] configuration is therefore the best
+balance between accuracy and model size.
  
 3. Loss
 Mean squared error (MSE): the average of (prediction - target)^2 over every angle in
