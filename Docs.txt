@@ -349,4 +349,87 @@ Functions:
   train()                           trains one network and returns loss history, weights
   experiment_list()                 defines the six experiments
   run_experiments()                 runs them, saves experiments.png and experiments.csv
+
+
+
+NEURAL NETWORK EVIDENCE: BACKPROPAGATION CHECK AND EVALUATION (nn_backprop_check.py)
+
+ASSUMPTIONS
+1. The network, backpropagation, loss and dataset functions come from
+   neuralnetwork.py. This file does not train anything. It checks that backpropagation
+   is correct, measures how accurate the trained network is, and draws the results.
+2. The "target" is the GA's gait. Errors are reported in degrees so they are easy to
+   read, even though the network works in radians.
+3. The joint limits come from config.py (low and high, in radians). If config.py or
+   those values are missing, the limit check is skipped with a message instead of
+   crashing.
+4. The spider drawn in plot_poses() is a simplified stick model used only for the
+   picture. Its segment lengths and leg directions are not exactly the ones in
+   config.py, and changing them changes the picture, not the training or the error
+   numbers.
+5. Nothing runs on import. main.py calls the functions in this file.
+
+
+EXPLANATION
+
+1. Gradient check (gradient_check)
+A falling loss does not prove backpropagation is correct, because a wrong gradient
+can still reduce the loss. So each gradient is checked a second, independent way.
+For a weight w, the code nudges it up and down by a tiny amount e (1e-6) and measures
+how the loss changes:
+    numerical gradient = (Loss(w + e) - Loss(w - e)) / (2e)
+This is compared with the gradient from backward() using the relative error:
+    |numerical - backprop| / (|numerical| + |backprop|)
+It builds a new network with a fixed seed, uses 20 random samples, and checks 25
+randomly chosen entries in every weight matrix and bias vector, putting each weight
+back after the test. A small floor (1e-7) on the scale stops rounding noise on
+near-zero gradients from looking like a large error. It prints the worst relative
+error for every layer and returns the worst overall. A very small error (around 1e-6
+or less) means backpropagation is correct.
+
+2. Evaluation (error_summary, evaluate)
+Errors are converted to degrees. For each test set the table shows the MSE, the mean
+absolute error and the maximum error. Three sets are used:
+    training samples    the points the network trained on
+    in-between phases   points halfway between the training samples, which the network
+                        never trained on
+    GA key frames       the exact poses the GA produced
+Low error on the in-between phases shows the network has learned the smooth motion
+between samples and has not just memorised them.
+
+3. Joint limit check (joint_limit_report)
+Compares every predicted angle with the caps in config.py and reports whether they
+are all inside, or the percentage outside and the worst excess in degrees. This links
+the network back to the GA's joint-limit rule, so the network's output is a valid
+gait.
+
+4. Plots
+    plot_convergence()           loss against epoch on a log scale, to show the network
+                                 converging
+    plot_predicted_vs_target()   all 24 joints, one panel per leg: target (thick,
+                                 faint) against the network (dashed) at in-between
+                                 phases, with dotted lines at the GA key frames
+    plot_joint_errors()          mean absolute error for each of the 24 joints, to
+                                 show which joints are hardest to learn
+    plot_poses()                 target and predicted spider drawn on top of each other
+                                 at several key frames, with the mean error in the title
+Each figure is saved as an image file by a shared _finish() helper. The colours are
+fixed so the lines stay easy to tell apart.
+
+5. Limitations
+The in-between targets are made with the same interpolation as the training data, so
+the test shows the network is smooth between samples. It does not show the network
+could invent a different gait. The pose drawing is a simplified stick model and not
+the spider model used by the GA, so it is only a visual guide. The gradient check
+tests randomly chosen weights, not every weight, and uses a small number of samples.
+
+Functions:
+  gradient_check()             backpropagation against a numerical gradient
+  error_summary()              MSE, mean and maximum error in degrees
+  evaluate()                   error table on three test sets plus the limit check
+  joint_limit_report()         are the predicted angles inside the caps?
+  plot_convergence()           loss curve
+  plot_predicted_vs_target()   target against network for all joints
+  plot_joint_errors()          error per joint
+  plot_poses()                 3D spider, target against network
  
