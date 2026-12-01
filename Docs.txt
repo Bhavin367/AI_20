@@ -1,5 +1,117 @@
 GENETIC ALGORITHM
 ==================
+FITNESS FUNCTION  (fitness.py)
+=============================
+
+OVERVIEW
+--------
+
+Functions: total_cost(), fitness()
+----------------------------------
+
+A genome is a full walking gait made of N_FRAMES poses, each with 24 joint angles in degrees (8 legs x 3 joints). Six rules each return a cost that is 0 when the rule is satisfied and grows the more it is broken. total_cost() multiplies each cost by its weight from config.py and adds them together. fitness() returns 1 / (1 + total_cost), so a perfect gait scores 1.0 and a badly broken one scores close to 0.
+
+Justification:
+The GA maximises fitness, but a cost is better when lower, so 1 / (1 + cost) flips it and keeps scores between 0 and 1. Costs are squared so large mistakes are punished much more than small ones. Weights let us decide which rule matters most without changing the rules.
+
+WALKING PATTERN: ALTERNATING TETRAPOD GAIT
+------------------------------------------
+
+Variables: GROUP_A, SWING, STANCE, STANCE_START, STANCE_END
+-----------------------------------------------------------
+
+The legs are split into two groups of four (A: L1, L3, R4, R2 and B: L2, L4, R3, R1). Each leg is either in swing (foot in the air, moving forward) or stance (foot on the ground, pushing back). Group B does what group A did half a cycle earlier, and the last frame loops back to the first.
+
+Justification:
+At most one group is in the air at a time, so at least 4 feet are always on the ground. This keeps the body balanced without needing a separate balance rule.
+
+FORWARD KINEMATICS
+------------------
+
+Function: foot_positions()
+--------------------------
+
+Converts the joint angles into the (x, y, z) position of every foot, using the leg segment lengths, mount angles and coxa elevation from config.py. Angles are converted from degrees to radians inside this function.
+
+Justification:
+Four of the rules need to know where the feet are, and the angles alone cannot say that. DIST_SCALE (100) scales distance errors so they matter as much as angle errors, because distances are around 1 while angles are tens of degrees.
+
+RULE 1: JOINT LIMITS
+--------------------
+
+Function: limit_cost()
+----------------------
+
+Each joint has a lowest and highest allowed angle (coxa +/-45.8, femur +/-68.8, tibia +/-85.9 degrees). Angles inside the range cost 0. Angles outside cost the squared distance past the limit.
+
+Justification:
+The coxa has the smallest range because it only swings the leg sideways, and the tibia has the largest because it must reach the ground. This rule matters most after crossover and mutation, which can push angles outside their range.
+
+RULE 2: LEFT/RIGHT SYMMETRY
+---------------------------
+
+Function: sym_cost()
+--------------------
+
+Each right leg should do what its left partner did half a cycle earlier, mirrored. The coxa angle is negated and the femur and tibia are unchanged (MIRROR = [-1, 1, 1]). The cost is the squared difference.
+
+Justification:
+A plain left-equals-right rule would stop the legs from alternating. Comparing with a half-cycle delay keeps the gait symmetric while letting the two sides step at different times.
+
+RULE 3: FEET ON THE GROUND
+--------------------------
+
+Function: ground_cost()
+-----------------------
+
+During stance, the foot height must equal ground_z. Feet that are too high or too low are penalised by the squared difference.
+
+Justification:
+A pushing foot must touch the ground, and penalising both directions stops feet from going through the floor.
+
+RULE 4: FEET LIFTED DURING SWING
+--------------------------------
+
+Function: lift_cost()
+---------------------
+
+During swing, the foot must be between lift_height (0.2) and max_lift (0.5) above the ground. Anywhere inside this band costs 0.
+
+Justification:
+Without this rule the robot could score well by standing still with all feet down. The band stops feet dragging along the floor or waving too high.
+
+RULE 5: STRIDE LENGTH
+---------------------
+
+Functions: stride_length(), stride_cost()
+-----------------------------------------
+
+The stride of a leg is how far its foot moves backwards between landing and lifting off. Each leg must reach at least config.stride. A longer stride costs nothing, and a shorter one is penalised by the squared shortfall.
+
+Justification:
+Rule 4 makes the legs lift and this rule makes them push, so the robot cannot lift and lower its feet in the same place.
+
+RULE 6: NO FOOT SLIPPING
+------------------------
+
+Function: slip_cost()
+---------------------
+
+The body is rigid, so every planted foot must move backwards by the same amount (the average movement) and none should move sideways. Any difference from this is slipping and is penalised by the squared difference.
+
+Justification:
+Without this rule the legs could drag their feet using different stride lengths. It also pushes the robot to walk straight.
+
+WEIGHTS AND TRADE-OFFS
+----------------------
+
+Parameters: w_limit, w_sym, w_ground, w_lift, w_stride, w_slip (set in config.py)
+---------------------------------------------------------------------------------
+
+Weights decide which rule wins when rules disagree. Some rules pull against each other, such as a long stride against the joint limits. [FILL IN: what you changed and what you saw when tuning.]
+
+Limitations:
+The fitness function does not model physics or momentum, and foot positions come from a simplified model. Balance comes from the gait pattern (at least 4 feet down) and not from a centre-of-mass check.
 
 FULL GENOME IMPLEMENTATION (ga_op.py)
 ======================================
