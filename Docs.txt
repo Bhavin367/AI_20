@@ -167,7 +167,7 @@ Function: tournament_select()
 Three individuals are randomly selected from the population (k=3), and the individual with the highest fitness is chosen as a parent.
 
 Justification:
-Tournament selection is simple to implement, favours fitter individuals and maintains some population diversity through random selection.
+Tournament selection is simple to implement, favours fitter individuals and maintains some population diversity through random selection. It was chosen over roulette wheel selection because fitness = 1 / (1 + cost) produces tiny, widely varying values (around 0.0000003 for random gaits up to 0.0034 for the best mirrored gait); roulette picks in proportion to raw fitness and breaks down across that scale, whereas tournament selection only ranks which genome is better. Setting k = 3 balances selection pressure against diversity: larger k converges faster but can lose variety and get stuck early, while smaller k keeps more variety but slows progress.
 
 CROSSOVER: Block Uniform Crossover
 ----------------------------------
@@ -190,7 +190,7 @@ Functions: gaussian_mutation(), block_reset_mutation(), mutate()
 
 Two mutation methods are combined:
 
-- Gaussian mutation: Each gene has a 5% chance of receiving a random adjustment, with the noise standard deviation set to 10% of its allowed range.
+- Gaussian mutation: Each gene has a 5% chance of receiving a random adjustment, with noise scaled to sigma_frac of its allowed range (0.15 down to 0.02 via sigma_schedule() when adaptive=True by default, or fixed at 10% via sigma_fixed=0.1 when adaptive=False).
 
 - Block reset mutation: Each three-gene block has a 3% chance of being completely randomised within its allowed joint-angle limits.
 
@@ -211,7 +211,7 @@ Function: tournament_select()
 Uses the same tournament selection method, randomly selecting three individuals and choosing the one with the highest fitness.
 
 Justification:
-Favours fitter individuals while maintaining population diversity.
+Favours fitter individuals while maintaining population diversity, using the same rank-based comparison as ga_op.py so raw fitness scaling (0.0000003 to 0.0034) does not distort parent selection and k = 3 balances speed against diversity.
 
 CROSSOVER: Block Uniform Crossover
 ---------------------------------
@@ -235,7 +235,7 @@ Functions: gaussian_mutation(), block_reset_mutation(), mutate()
 
 Combines two methods:
 
-- Gaussian mutation: 5% probability per gene, introducing small random adjustments.
+- Gaussian mutation: 5% probability per gene, introducing small random adjustments scaled from 15% down to 2% of each gene's range via sigma_schedule() (or fixed at 10% when adaptive=False).
 
 - Block reset mutation: 3% probability per block, replacing all three joint angles with random values within their permitted limits.
 
