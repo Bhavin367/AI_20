@@ -498,8 +498,8 @@ interpolation, where frame 3 loops back to frame 0, giving 300 rows that each co
 The make_dataset() function works with any number of key frames (two or more). It
 samples 300 evenly spaced phases across the cycle from these 300 frames, again looping
 back to frame 0, and converts the target angles from degrees to radians. This gives 300
-training samples, with angles from about -1.5 to +0.8 radians. This small range suits
-the tanh activation used in the hidden units, so no further normalisation is needed.
+training samples, with angles from about -1.5 to +0.8 radians. This is already a small,
+well-scaled range, so no further normalisation is needed.
 
 Once training is complete, the save_predicted_gait() function in Neural/main.py takes
 the 300 predicted poses, converts them back to degrees, and saves them as
