@@ -262,6 +262,7 @@ The two individuals with the highest fitness are copied directly into the next g
 Justification:
 Elitism ensures that the best solutions found so far are not lost through genetic operations. However, keeping too many elite individuals can reduce population diversity and cause premature convergence.
 
+
 ALGORITHM DESIGN (evolve() in ga_op.py and ga_mirror.py)
 ========================================================
 
@@ -308,6 +309,64 @@ placement down to a cost of 289.4 (compared with a mean of about 416 at 100 x 40
 The trade-off is that runtime grows with pop_size x generations evaluations per run,
 which is why ga_experiments.py uses a smaller 100 x 400 budget for its 20 runs
 (4 settings x 5 random seeds).
+
+
+GA PERFORMANCE VISUALISATION (viz.py, main.py, ga_experiments.py)
+==================================================================
+
+EXPLANATION
+-----------
+
+1. Fitness and cost plots (plot_histories, plot_costs)
+The raw fitness, fitness = 1 / (1 + cost), stays very close to zero in the early stages
+of evolution. To address this, plot_histories() displays the total cost (1 / fitness - 1)
+on a logarithmic scale, showing both the best and mean population cost
+(images/fitness.png). plot_costs() gives a breakdown of the six weighted penalty terms
+in a logarithmic bar chart (images/costs.png), with +1 added so that terms reaching zero
+(limit, symmetry, lift and stride) remain visible.
+
+In images/fitness.png, the best cost line never increases, because elitism always keeps
+the top-performing genome. The mean cost line stays above the best, showing that the
+population keeps some diversity. The mirrored GA finishes with a best cost of about 290,
+far better than the roughly 10,000 for 96 genes, and is still improving at generation
+1000.
+
+2. 3D pose renderings (plot_key_frames, leg_points)
+leg_points() calculates the position of each joint (coxa, femur, tibia) using the same
+forward kinematics as fitness.py. plot_key_frames() draws all four key frames in 3D with
+the body ellipse and the ground plane (z = -0.7), colouring the left legs blue and the
+right legs red, and labelling the swinging legs. Comparing images/poses_full.png and
+images/poses_mirror.png shows that the mirrored gait lifts alternating leg groups in
+frames 0 and 2, while all eight feet stay on the ground in frames 1 and 3.
+
+3. Animation, gait export and console diagnostics (full_gait, animate, export_gait)
+full_gait() interpolates the four key frames into 300 periodic poses, matching the
+brief's ~300-vector gait format. animate() saves a 25 fps 3D GIF (images/walk.gif), and
+export_gait() saves the gait in degrees to gait.csv. main.py also prints diagnostics to
+the console: the cost of each term, foot heights for each frame, the swing mask and the
+stride of each leg.
+
+These numbers confirm that the gait actually meets the fitness rules, rather than just
+showing a lower cost. The stance feet are between -0.68 and -0.75 (the ground is at
+-0.7), the swinging feet are between -0.21 and -0.45 (inside the 0.2-0.5 lift band), and
+each leg's stride is between 0.72 and 0.81, above the 0.5 minimum. A limitation noted in
+viz.py is that fitness only evaluates the four key frames, so the interpolated frames in
+between are a linear approximation.
+
+4. Ablation study (ga_experiments.py)
+ga_experiments.py runs four versions of the GA (96 genes, and mirrored with block
+crossover, BLX-alpha crossover or a fixed mutation step) for five seeds each, and plots
+the mean best cost with one standard deviation (images/ga_ablation.png). This is the
+evidence used in the chromosome encoding and genetic operators sections.
+
+Functions:
+  plot_histories()    best and mean cost curves over generations (images/fitness.png)
+  plot_costs()        weighted breakdown of all six rules (images/costs.png)
+  plot_key_frames()   3D spider poses at the four key frames (poses_full.png, poses_mirror.png)
+  full_gait()         interpolates four key frames into 300 periodic poses
+  animate()           saves a 300-frame 3D GIF (images/walk.gif)
+  export_gait()       saves a 300 x 24 gait matrix in degrees (gait.csv)
+  ga_experiments.py   5-seed ablation of four GA versions (images/ga_ablation.png)
 
 
 CHROMOSOME ENCODING
