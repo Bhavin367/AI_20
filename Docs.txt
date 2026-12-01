@@ -1,836 +1,95 @@
-GENETIC ALGORITHM
-==================
 
-FITNESS FUNCTION (fitness.py)
-=============================
-
-ASSUMPTIONS
------------
-
-1. A genome is one full gait cycle: 4 frames x 8 legs x 3 joints = 96 genes, in
-   degrees (see chromosome encoding). The fitness function scores the whole cycle,
-   not a single pose.
-2. The spider model, leg segment lengths (coxa 1.2, femur 0.7, tibia 1.0), mount
-   angles, coxa elevation (30 degrees) and ground height (z = -0.7) are the ones
-   listed in the chromosome encoding assumptions and stored in config.py.
-3. The legs walk in an alternating tetrapod gait: two groups of four legs take turns
-   stepping.
-       Group A: L1, L3, R4, R2
-       Group B: L2, L4, R3, R1
-   Group B does what group A did half a cycle (2 frames) earlier. Each leg is in the
-   air for one quarter of the cycle (1 frame) and on the ground for the rest.
-4. The body is rigid, sits at z = 0 and walks straight forwards along +x.
-5. Foot positions come from a simplified geometric model with no physics (no
-   momentum, mass or friction). The brief says full physics is not required.
-6. Distances in the model are around 1 but angles are tens of degrees, so distance
-   errors are multiplied by 100 (DIST_SCALE) so they matter as much as angle errors.
-7. The weights in config.py (w_limit, w_sym, w_ground, w_lift, w_stride, w_slip)
-   decide how much each rule counts.
-
-
-EXPLANATION
------------
-
-1. Overall score
-Six rules each return a cost: 0 when the rule is satisfied, growing the more it is
-broken. total_cost() multiplies each cost by its weight and adds them together.
-fitness() returns 1 / (1 + total_cost), so a perfect gait scores 1.0 and a badly
-broken one scores close to 0.
-
-The GA maximises fitness but a cost is better when lower, so 1 / (1 + cost) flips it
-and keeps every score between 0 and 1. Every cost is a squared distance, so one big
-mistake is punished much more than several small ones.
-
-2. Walking pattern
-SWING and STANCE are True/False tables with one row per frame and one column per
-leg. They say which feet should be in the air and which on the ground, and the rules
-below only check the feet they apply to. STANCE_START and STANCE_END store the frame
-where each foot lands and the frame where it lifts off. The last frame loops back to
-the first.
-
-At most one group is in the air at a time, so at least 4 feet are always on the
-ground and each group has two legs on each side. This keeps the body supported
-without needing a separate balance rule.
-
-3. Forward kinematics
-foot_positions() converts the joint angles into the (x, y, z) position of every foot
-in every frame. Seen from above, a leg points in the direction (base angle + coxa
-angle). Seen from the side, each segment tilts up or down: the coxa by its fixed 30
-degrees, the femur by that plus the femur angle, and the tibia by that plus the tibia
-angle. Adding the three segments gives how far out the foot reaches and how high it
-is. Angles are converted from degrees to radians inside this function.
-
-Four of the rules need to know where the feet are, and the angles alone cannot say
-that.
-
-4. Rule 1: joint limits (limit_cost)
-Every angle must stay within its cap: coxa +/-45.8, femur +/-68.8 and tibia +/-85.9
-degrees (the limits in config.py, converted from radians by chrom_encode). An angle
-inside its range costs 0 and an angle outside costs the squared distance past the
-limit.
-
-Genomes start inside the limits, but crossover and mutation can push angles outside
-them, so this rule keeps the gait physically possible.
-
-5. Rule 2: left/right symmetry (sym_cost)
-In a tetrapod gait a left leg and its right partner (L1 and R1, and so on) are in
-opposite groups, so a right leg should do what its left partner did half a cycle
-earlier, mirrored. The cost is the squared difference between each left leg and its
-shifted, mirrored right partner. MIRROR = [-1, 1, 1] negates the coxa (it swings the
-leg sideways, so the mirror image swings the opposite way) and leaves the femur and
-tibia unchanged (they bend the leg up and down). The right legs are stored R4 to R1,
-so they are reversed to line up with L1 to L4.
-
-A plain left-equals-right rule would make both sides move together and stop the legs
-from alternating. Comparing with a half-cycle delay keeps the gait symmetric while
-letting the two sides step at different times.
-
-6. Rule 3: feet on the ground (ground_cost)
-During stance, the foot height must equal ground_z. A foot that is too high (not
-touching) or too low (through the floor) costs the squared difference.
-
-A pushing foot has to touch the ground. Penalising both directions stops the GA from
-pushing feet through the floor.
-
-7. Rule 4: feet lifted during swing (lift_cost)
-During swing, the foot must be between 0.2 and 0.5 above the ground. Below that it
-would drag along the floor and above it the leg is waving in the air. Anywhere inside
-the band costs 0.
-
-Without this rule the robot could score well by standing still with all feet down.
-The free band gives the GA freedom in how it lifts the foot.
-
-8. Rule 5: stride length (stride_length, stride_cost)
-During stance a foot is planted, so as it moves backwards relative to the body, the
-body moves forwards. The stride of a leg is how far its foot moves backwards between
-landing and lifting off. Each leg must reach at least 0.5 (config.stride). A longer
-stride costs nothing and a shorter one, or stepping backwards, costs the squared
-shortfall.
-
-Rule 4 makes the legs lift and this rule makes them push, so the robot cannot lift
-and lower its feet in the same place.
-
-9. Rule 6: no foot slipping (slip_cost)
-The body is rigid, so when it moves forward every planted foot must move backwards by
-the same amount and none should move sideways. For each step from one frame to the
-next, the average backward movement of the feet that stay on the ground is taken as
-how far the body moved. A foot that moves more, less or sideways compared with that
-is slipping, and the squared difference is the cost. The last frame is compared with
-the first so the loop is included.
-
-Without this rule the legs could use different stride lengths and drag their feet.
-It also pushes the robot to walk straight.
-
-10. Weights and trade-offs
-The weights decide which rule wins when rules disagree. Some rules pull against each
-other, such as a long stride against the joint limits, or symmetry against lifting.
-In config.py, w_ground is set to 2.0 while the other five weights are 1.0, because
-planted feet hold the body up and floating or sinking feet is the most serious failure.
-
-In images/costs.png (from main.py), the best 48-gene mirrored gait reduces limit, sym,
-lift, and stride all to 0, leaving only ground (89.0) and slip (111.4) for a total
-cost of 289.4. By contrast, a "standing still" pose scores a total cost of 101,636
-— mostly because its feet do not reach the ground (ground 40,818 x weight 2.0), plus
-20,000 from stride_cost for not taking a step. This confirms the function strongly
-penalises any stationary or non-walking pose.
-
-11. Limitations
-The fitness function does not model physics or momentum, and foot positions come
-from a simplified model. Balance comes from the gait pattern (at least 4 feet down)
-and not from a centre-of-mass check. The body is assumed to walk straight forward, so
-turning is not rewarded, and the stepping order is fixed so the GA only optimises
-the joint angles. In addition, stride_cost stops penalising once a leg reaches 0.5, so
-strides longer than 0.5 are not rewarded and the GA learns a stable walk rather than a
-fast one.
-
-Functions:
-  limit_cost()      cost of angles outside their caps
-  sym_cost()        cost of left/right legs not mirroring each other
-  foot_positions()  joint angles -> foot (x, y, z) in every frame
-  ground_cost()     cost of stance feet not touching the ground
-  lift_cost()       cost of swing feet outside the lift band
-  stride_cost()     cost of strides shorter than required
-  slip_cost()       cost of planted feet sliding
-  total_cost()      weighted sum of all six costs
-  fitness()         1 / (1 + total_cost)
-
-FULL GENOME IMPLEMENTATION (ga_op.py)
-======================================
-
-SELECTION: Tournament Selection
------------------------------
-
-Function: tournament_select()
----------------------------
-
-
-Three individuals are randomly selected from the population (k=3), and the individual with the highest fitness is chosen as a parent.
-
-Justification:
-Tournament selection is simple to implement, favours fitter individuals and maintains some population diversity through random selection. It was chosen over roulette wheel selection because fitness = 1 / (1 + cost) produces tiny, widely varying values (around 0.0000003 for random gaits up to 0.0034 for the best mirrored gait); roulette picks in proportion to raw fitness and breaks down across that scale, whereas tournament selection only ranks which genome is better. Setting k = 3 balances selection pressure against diversity: larger k converges faster but can lose variety and get stuck early, while smaller k keeps more variety but slows progress.
-
-CROSSOVER: Block Uniform Crossover
-----------------------------------
-
-Function: block_uniform_crossover()
------------------------------------
-
-Uses a crossover probability of 0.9. Each block of three genes (representing one leg's joint angles) has a 50% chance of being exchanged between the parents.
-
-Justification:
-Keeping the three joint angles together helps preserve coordinated leg movements rather than mixing individual joint values randomly.
-
-An alternative blx_crossover() is also implemented but is not used by default.
-
-MUTATION: Gaussian and Block Reset
-------------------------------------
-
-Functions: gaussian_mutation(), block_reset_mutation(), mutate()
--------------------------------------------------------------
-
-Two mutation methods are combined:
-
-- Gaussian mutation: Each gene has a 5% chance of receiving a random adjustment, with noise scaled to sigma_frac of its allowed range (0.15 down to 0.02 via sigma_schedule() when adaptive=True by default, or fixed at 10% via sigma_fixed=0.1 when adaptive=False).
-
-- Block reset mutation: Each three-gene block has a 3% chance of being completely randomised within its allowed joint-angle limits.
-
-Justification:
-Gaussian mutation makes small adjustments to existing solutions, while block reset introduces larger changes to encourage exploration and avoid local optima.
-
-The sigma_schedule() function gradually reduces mutation strength from 0.15 to 0.02 across generations when adaptive mutation is enabled.
-
-MIRRORED GENOME IMPLEMENTATION (ga_mirror.py)
-=============================================
-
-SELECTION: Tournament Selection
-----------------------------------
-
-Function: tournament_select()
---------------------------------
-
-Uses the same tournament selection method, randomly selecting three individuals and choosing the one with the highest fitness.
-
-Justification:
-Favours fitter individuals while maintaining population diversity, using the same rank-based comparison as ga_op.py so raw fitness scaling (0.0000003 to 0.0034) does not distort parent selection and k = 3 balances speed against diversity.
-
-CROSSOVER: Block Uniform Crossover
----------------------------------
-
-Function: block_uniform_crossover()
-----------------------------------
-
-Uses a crossover probability of 0.9, with each three-gene block having a 50% chance of being exchanged between parents.
-
-Justification:
-Preserves groups of joint angles during reproduction, helping maintain coordinated movements.
-
-An alternative blx_crossover() is also implemented but is not used by default.
-
-In images/ga_ablation.png, block-uniform crossover and BLX-alpha finished almost identically over 5 seeds (mean cost 416.0 +/- 62.9 vs 416.7 +/- 97.9, well within one standard deviation), so block crossover was kept because it moves each leg's 3 joints together with lower variance.
-
-MUTATION: Gaussian and Block Reset
-------------------------------------
-Functions: gaussian_mutation(), block_reset_mutation(), mutate()
---------------------------------------------------------------
-
-Combines two methods:
-
-- Gaussian mutation: 5% probability per gene, introducing small random adjustments scaled from 15% down to 2% of each gene's range via sigma_schedule() (or fixed at 10% when adaptive=False).
-
-- Block reset mutation: 3% probability per block, replacing all three joint angles with random values within their permitted limits.
-
-Justification:
-Combines fine-tuning of existing solutions with larger random changes to explore new configurations.
-
-The sigma_schedule() function gradually reduces mutation strength from 0.15 to 0.02 across generations.
-
-
-In images/ga_ablation.png, a fixed mutation step stalls around a mean cost of 1,372.1 (+/- 372.9), while the adaptive schedule continues improving to 416.0 (+/- 62.9) because larger early steps explore and smaller late steps fine-tune poses.
-
-
-ADDITIONAL EVOLUTION MECHANISMS
------------------------------------
-
-ELITISM
--------
-
-Implemented inside: evolve()
-------------------------------
-
-The two individuals with the highest fitness are copied directly into the next generation without undergoing crossover or mutation (elite=2).
-
-Justification:
-Elitism ensures that the best solutions found so far are not lost through genetic operations. However, keeping too many elite individuals can reduce population diversity and cause premature convergence.
-
-
-ALGORITHM DESIGN (evolve() in ga_op.py and ga_mirror.py)
-========================================================
-
-1. Initialisation
-The evolve() function begins by generating a population of random chromosomes within
-the joint limits [LOWER, UPPER]. It uses random_genome() to ensure that each initial
-gait is physically valid, then evaluates each chromosome with the fitness() function.
-
-2. Generation loop
-Within evolve(), each generation consists of five key steps:
-  - Elitism: the top-performing individuals (default 2) are carried over unchanged to
-    the next generation.
-  - Step size adjustment: the Gaussian noise sigma is updated by sigma_schedule()
-    (from 0.15 down to 0.02) if adaptive=True. If adaptive=False, a fixed sigma of 0.1
-    is used.
-  - Breeding: two parents are selected by tournament selection (k=3), then crossover
-    is applied (default block_uniform_crossover, probability 0.9). The children are
-    mutated with a per-gene probability of 0.05, using the current sigma, and a
-    per-block reset probability of 0.03, until the population is full.
-  - Evaluation: the whole new population is scored with fitness().
-  - Logging: the best and mean fitness are recorded every generation for
-    images/fitness.png, and progress is printed to the console during the run.
-
-3. Termination
-The loop stops early if the best fitness reaches the target of 0.999. Otherwise it
-runs for the full number of generations. In practice, because foot distance errors
-are scaled by DIST_SCALE = 100 and squared, even the best mirrored gait has a total
-cost of 289.4 (fitness of about 0.0034, far below 0.999). So the GA always uses the
-full 1000-generation budget to keep refining the gait.
-
-4. Tunable parameters
-The run budgets are in config.py: population_size = 200, generations = 1000,
-ablation_population_size = 100 and ablation_generations = 400. Every setting in
-evolve() is a keyword argument (pop_size, generations, pc, pm, pm_block, k, elite,
-crossover, adaptive, sigma_fixed, target, seed and verbose). This lets main.py run the
-full 200 x 1000 comparison (with GENERATIONS = 1000 and POP_SIZE = 200 set at the top
-of main.py), while ga_experiments.py changes the crossover, adaptive mutation, seed and
-the 100 x 400 budget without duplicating any of the GA loop code.
-
-5. Population and generations trade-off
-Using 200 individuals over 1000 generations explores many leg combinations early on,
-and leaves enough generations for the adaptive sigma_schedule() to fine-tune foot
-placement down to a cost of 289.4 (compared with a mean of about 416 at 100 x 400).
-The trade-off is that runtime grows with pop_size x generations evaluations per run,
-which is why ga_experiments.py uses a smaller 100 x 400 budget for its 20 runs
-(4 settings x 5 random seeds).
-
-
-GA PERFORMANCE VISUALISATION (viz.py, main.py, ga_experiments.py)
-==================================================================
-
-EXPLANATION
------------
-
-1. Fitness and cost plots (plot_histories, plot_costs)
-The raw fitness, fitness = 1 / (1 + cost), stays very close to zero in the early stages
-of evolution. To address this, plot_histories() displays the total cost (1 / fitness - 1)
-on a logarithmic scale, showing both the best and mean population cost
-(images/fitness.png). plot_costs() gives a breakdown of the six weighted penalty terms
-in a logarithmic bar chart (images/costs.png), with +1 added so that terms reaching zero
-(limit, symmetry, lift and stride) remain visible.
-
-In images/fitness.png, the best cost line never increases, because elitism always keeps
-the top-performing genome. The mean cost line stays above the best, showing that the
-population keeps some diversity. The mirrored GA finishes with a best cost of about 290,
-far better than the roughly 10,000 for 96 genes, and is still improving at generation
-1000.
-
-2. 3D pose renderings (plot_key_frames, leg_points)
-leg_points() calculates the position of each joint (coxa, femur, tibia) using the same
-forward kinematics as fitness.py. plot_key_frames() draws all four key frames in 3D with
-the body ellipse and the ground plane (z = -0.7), colouring the left legs blue and the
-right legs red, and labelling the swinging legs. Comparing images/poses_full.png and
-images/poses_mirror.png shows that the mirrored gait lifts alternating leg groups in
-frames 0 and 2, while all eight feet stay on the ground in frames 1 and 3.
-
-3. Animation, gait export and console diagnostics (full_gait, animate, export_gait)
-full_gait() interpolates the four key frames into 300 periodic poses, matching the
-brief's ~300-vector gait format. animate() saves a 25 fps 3D GIF (images/walk.gif), and
-export_gait() saves the gait in degrees to gait.csv. main.py also prints diagnostics to
-the console: the cost of each term, foot heights for each frame, the swing mask and the
-stride of each leg.
-
-These numbers confirm that the gait actually meets the fitness rules, rather than just
-showing a lower cost. The stance feet are between -0.68 and -0.75 (the ground is at
--0.7), the swinging feet are between -0.21 and -0.45 (inside the 0.2-0.5 lift band), and
-each leg's stride is between 0.72 and 0.81, above the 0.5 minimum. A limitation noted in
-viz.py is that fitness only evaluates the four key frames, so the interpolated frames in
-between are a linear approximation.
-
-4. Ablation study (ga_experiments.py)
-ga_experiments.py runs four versions of the GA (96 genes, and mirrored with block
-crossover, BLX-alpha crossover or a fixed mutation step) for five seeds each, and plots
-the mean best cost with one standard deviation (images/ga_ablation.png). This is the
-evidence used in the chromosome encoding and genetic operators sections.
-
-Functions:
-  plot_histories()    best and mean cost curves over generations (images/fitness.png)
-  plot_costs()        weighted breakdown of all six rules (images/costs.png)
-  plot_key_frames()   3D spider poses at the four key frames (poses_full.png, poses_mirror.png)
-  full_gait()         interpolates four key frames into 300 periodic poses
-  animate()           saves a 300-frame 3D GIF (images/walk.gif)
-  export_gait()       saves a 300 x 24 gait matrix in degrees (gait.csv)
-  ga_experiments.py   5-seed ablation of four GA versions (images/ga_ablation.png)
-
-
-CHROMOSOME ENCODING
-===================
+M33174 ARTIFICIAL INTELLIGENCE: GENETIC ALGORITHM AND NEURAL NETWORK FOR THE SPIDER KINEMATICS PROBLEM
  
-ASSUMPTIONS
------------
-Spider model (taken from the provided spider model):
-1. The spider has 8 legs with 3 joints each (coxa, femur, tibia), ordered
-   L1 -> L4, then R4 -> R1.
-2. Segment lengths are coxa 1.2, femur 0.7, tibia 1.0, so a fully stretched leg is
-   2.9 long. The coxa is raised 30 degrees from horizontal.
-3. The body is an ellipse with half-length 1.5 and half-width 1.0, centred at z = 0.
-4. Legs are mounted at fixed base angles (left 45, 75, 105, 135 degrees; right -135,
-   -105, -75, -45 degrees, with 0 degrees pointing towards the head). Each leg's
-   direction is its base angle plus the evolved coxa angle.
+PART 1: GENETIC ALGORITHM
  
-Our design choices:
-5. The ground is flat at z = -0.7, below the body. This is well within the leg's
-   reach of 2.9, so feet can touch the ground with the legs bent.
-6. Joint limits, the same for every leg and every frame:
-       coxa  -0.8 to 0.8 rad  (about -46 to 46 degrees)
-       femur -1.2 to 1.2 rad  (about -69 to 69 degrees)
-       tibia -1.5 to 1.5 rad  (about -86 to 86 degrees)
-   The coxa has the smallest range so legs don't swing into their neighbours; the
-   tibia, connected to the foot, has the largest so the foot can reach the ground.
-7. A gait cycle is described by 4 key poses (n_frames), played in a loop: after the
-   last frame the spider returns to the first. n_frames must be even so half a cycle
-   is a whole number of frames.
-8. A foot that is swinging forward must be lifted between 0.2 and 0.5 above the
-   ground: high enough to clear it, but not waving over the body.
-9. Each foot must push back at least 0.5 per cycle (stride), so the spider actually
-   moves forward.
-10. Joint angles are continuous, so each gene is a real number. Genes are stored in
-    degrees for readability and converted to radians before being passed to the
-    spider model.
+1. CHROMOSOME ENCODING (chrom_encode.py)
  
+Spider model: 8 legs with 3 joints each (coxa, femur, tibia), ordered L1-L4 then R4-R1. Segment lengths are 1.2, 0.7 and 1.0, with the coxa raised 30 degrees. The body is an ellipse with half-length 1.5 and half-width 1.0. Legs are mounted at base angles (left 45, 75, 105, 135; right -135, -105, -75, -45 degrees) and each leg points in the direction of its base angle plus the evolved coxa angle.
  
-EXPLANATION
------------
-
-One chromosome is one full gait cycle: 4 frames x 8 legs x 3 joints = 96 genes,
-stored flat, frame after frame (genes 0-23 = frame 0, 24-47 = frame 1, and so on).
-Each block of 24 genes is one pose in the format the spider model takes.
-
-Genes are stored in degrees because they are much easier to read and sanity-check
-(e.g. "30 deg" vs "0.52 rad"), and are converted to radians once before passing into
-the spider model.
+Design choices: the ground is flat at z = -0.7. Joint limits are coxa +/-0.8 rad (about 46 degrees), femur +/-1.2 rad (69) and tibia +/-1.5 rad (86). The coxa has the smallest range so legs do not swing into their neighbours, and the tibia has the largest so the foot can reach the ground. A cycle is 4 key poses played in a loop (n_frames must be even). Swinging feet must be lifted 0.2 to 0.5 above the ground, and each foot must push back at least 0.5 per cycle.
  
-We encode a whole cycle rather than one pose so the fitness function can judge how
-poses follow on from each other (lifting, stride, slipping), i.e. actual walking. We
-use 4 key frames rather than every frame of the animation (~300 x 24 = 7200 genes) to
-keep the search space small and avoid jittery legs; smooth motion comes from
-interpolating between key frames.
+One chromosome is one full gait cycle: 4 frames x 8 legs x 3 joints = 96 real-valued genes, stored flat, frame after frame. Encoding a whole cycle lets the fitness function judge how poses follow on from each other (lifting, stride, slipping), which is actual walking. Genes are in degrees for readability and converted to radians for the spider model. Four frames balance gait quality against search efficiency: fewer cannot form a lift-and-push step, and eight would give 192 genes and slow convergence. The downside is that straight-line interpolation gives sharp corners between key frames. Real values need no decoding, and mutation gives small, gradual changes. Grouping genes by frame then leg lets crossover pass whole poses or legs.
  
-Real values are used instead of binary because no decoding is needed and mutation
-gives small, gradual changes to an angle instead of sudden jumps from bit flips.
+Mirrored encoding: only the four left legs are evolved (48 genes). decode() mirrors them, shifts the right legs by half a cycle and joins both sides into a full gait. This halves the search space and encourages symmetry. The trade-off is that asymmetric gaits cannot be found. The mirrored version reaches a best cost of about 290 after 1000 generations, against about 10,000 for 96 genes (fitness.png).
  
-Genes are grouped by frame and then by leg, so crossover tends to pass whole poses or
-whole legs from parent to child instead of splitting them up.
+2. FITNESS FUNCTION (fitness.py)
  
-Every gene is created within its joint limits (assumption 6), so every starting gait
-is made of physically possible poses.
+Assumptions: a genome is a whole cycle. The legs walk in an alternating tetrapod gait, with group A (L1, L3, R4, R2) and group B (L2, L4, R3, R1) stepping half a cycle (2 frames) apart, each leg in the air for one frame. The body is rigid at z = 0 and walks straight along +x. Foot positions come from a simplified geometric model with no physics, as the brief does not require it. Distance errors are multiplied by 100 (DIST_SCALE) because distances are around 1 but angles are tens of degrees.
  
-We chose 4 key frames as a balance between gait quality and search efficiency: fewer
-frames are not enough to form a complete lift-and-push step, while more frames bloat
-the chromosome (e.g. 8 frames = 192 genes), enlarging the search space and slowing GA
-convergence. The downside of using 4 frames is that straight-line interpolation joins
-key frames with sharp corners (visible in Neural/results/predicted_vs_target.png).
-
-
-Functions:
-  generate_genome()      random chromosome, every gene within its joint limits
-  generate_population()  population of chromosomes (200 x 96)
-  to_frames()            96 genes -> (4 frames, 8 legs, 3 joints)
-  from_frames()          the reverse
-
-MIRRORED ENCODING
-----------------------
-
-Function: decode(half) (ga_mirror.py)
--------------------------------------
-
-Instead of evolving all eight legs independently, the mirrored implementation evolves only four legs. The remaining four legs are reconstructed using symmetry.
-
-The decode() function reshapes the chromosome into frames, applies the mirroring transformation to the joint angles, shifts the right legs by half a gait cycle and combines both sides into a complete gait.
-
-Justification:
-This reduces the chromosome size from 96 to 48 genes, reducing the search space and making optimisation more efficient. It also encourages symmetrical movement.
-
-In images/fitness.png, the 48-gene mirrored version reaches a best cost of about 290 after 1000 generations, compared with about 10,000 for the 96-gene encoding.
-
-However, this introduces a trade-off: the algorithm cannot independently optimise all eight legs, meaning it loses the flexibility to discover asymmetric gait patterns.
-
+Six rules each return a squared-error cost, 0 when satisfied. total_cost() multiplies each by its weight in config.py and adds them. fitness() = 1 / (1 + total_cost), so a perfect gait scores 1.0 and a badly broken one scores close to 0. Squaring punishes one big mistake more than several small ones.
  
-NEURAL NETWORK (neuralnetwork.py)
-=================================
+SWING and STANCE tables say which feet should be in the air or down in each frame, so each rule only checks the feet it applies to. At most one group is in the air at a time, so at least 4 feet are always down and balance needs no separate rule. foot_positions() uses forward kinematics: each leg points in base angle plus coxa angle from above, and from the side each segment tilts by the 30 degree coxa elevation plus the joint angles.
  
-ASSUMPTIONS
------------
-
-1. The network learns one gait: given a moment in the walk cycle, it outputs the 24
-   joint angles for that moment.
-2. The gait is cyclic: the last key frame blends straight back into the first.
-3. The evolved gait is read from gait.csv, with no header, in DEGREES (the GA's
-   units). It can be one frame per row, or all genes in one row or column stored
-   frame after frame. It must have 24 values per frame and at least 2 frames.
-4. The 24 values per frame follow the GA encoding order: L1 -> L4 then R4 -> R1,
-   coxa, femur, tibia for each leg. A mirrored 48-gene genome must be expanded to all
-   8 legs first.
-5. Movement between key frames is linear, so the gait can be filled in by linear
-   interpolation.
-6. The network works in RADIANS (what the spider model expects); degrees are
-   converted when the data is loaded.
-7. 300 samples over one cycle are enough to describe the gait.
-8. Everything (network, backpropagation, loss) is written from scratch in NumPy.
+- Rule 1, limits: angles outside their caps cost the squared distance past the limit. Crossover and mutation can push genes outside, so this keeps the gait possible.
+- Rule 2, symmetry: a right leg should do what its left partner did half a cycle earlier, mirrored (coxa negated; femur and tibia unchanged). Plain left-equals-right would stop the legs alternating.
+- Rule 3, ground: stance feet must be at z = ground_z. Too high or too low is penalised, which stops feet being pushed through the floor.
+- Rule 4, lift: swing feet must be 0.2 to 0.5 above the ground. This stops the robot standing still.
+- Rule 5, stride: each foot must move back at least 0.5 during stance. Without it a leg could lift and lower in the same place.
+- Rule 6, slip: every planted foot must move back by the body's movement, with none sideways. Without it legs could use different strides and drag.
  
+The weights decide which rule wins. w_ground is 2.0 and the rest 1.0, because floating or sinking feet are the most serious failure. The best mirrored gait reaches a total cost of 289.4: limit, symmetry, lift and stride are 0, leaving ground (89.0) and slip (111.4). A standing-still pose costs 101,636, mostly from ground (40,818 x 2.0) and 20,000 from stride, so non-walking poses are strongly penalised.
  
-EXPLANATION
------------
-
-1. Data
-In Part 1, the mirrored 48-gene genetic algorithm (GA) evolves four key frames for the
-gait. The viz.export_gait() function then expands them by periodic linear
-interpolation, where frame 3 loops back to frame 0, giving 300 rows that each contain
-24 joint angles in degrees. This is the file the network loads, Neural/gait.csv
-(300 x 24).
-
-The make_dataset() function works with any number of key frames (two or more). It
-samples 300 evenly spaced phases across the cycle from these 300 frames, again looping
-back to frame 0, and converts the target angles from degrees to radians. This gives 300
-training samples, with angles from about -1.5 to +0.8 radians. This is already a small,
-well-scaled range, so no further normalisation is needed.
-
-Once training is complete, the save_predicted_gait() function in Neural/main.py takes
-the 300 predicted poses, converts them back to degrees, and saves them as
-Neural/results/predicted.csv. This file has the same format, so it can be played in
-Webots.
-
-Input X (2 values): the phase written as sin(2*pi*phase) and cos(2*pi*phase). A raw
-phase or frame number would put the end of the cycle far from the start; with sin/cos
-they sit next to each other on a circle, so the network sees the walk as a loop. Two
-values are needed because sin alone repeats at two points in the cycle.
+Limitations: no physics, balance comes from the gait pattern and not a centre-of-mass check, the body only walks straight, the stepping order is fixed, and strides above 0.5 are not rewarded, so the GA finds a stable walk and not a fast one.
  
-Output Y (24 values): the joint angles in radians for that moment.
+3. GENETIC OPERATORS (ga_op.py and ga_mirror.py)
  
-Test data: make_dataset(offset=0.5) gives the points exactly halfway between the
-training samples. The network never trains on these, so they show whether it has
-learned the smooth motion between samples rather than just memorising them.
+Both versions use the same operators.
  
-load_keyframes() checks the file carefully: a missing file stops the program on
-purpose (so the network can never silently train on the wrong data), and it rejects
-the wrong shape, NaN or infinite values, and warns if the numbers look like radians
-instead of degrees.
+- Selection: tournament, k = 3. Fitness ranges from about 0.0000003 (random) to 0.0034 (best), which would break roulette selection, but a tournament only uses rank. Larger k converges faster but loses variety; smaller k keeps variety but is slower.
+- Crossover: block-uniform with probability 0.9, each block of three genes (one leg's joints) having a 50% chance of being swapped. This keeps joint angles together, as foot position depends on all three. BLX-alpha is also implemented. In ga_ablation.png the two finished almost identically over 5 seeds (mean cost 416.0 +/- 62.9 against 416.7 +/- 97.9), so block crossover was kept for its lower variance.
+- Mutation: Gaussian (5% per gene, step falling from 15% to 2% of the gene's range via sigma_schedule()) plus block reset (3% per block, fully randomised within limits). Gaussian mutation fine-tunes and block reset explores. A fixed step stalled at a mean cost of 1,372.1 +/- 372.9, while the adaptive schedule reached 416.0 +/- 62.9.
+- Elitism: the best two individuals pass on unchanged (elite = 2). Too many would reduce diversity.
  
-2. Network
-Each layer has a weight matrix W and bias vector b. The forward pass computes a
-weighted sum for each layer; hidden layers then apply an activation function, while
-the output layer does not, because joint angles can take any value (regression).
+4. ALGORITHM DESIGN (evolve())
  
-Three activation functions are available, each stored with its derivative so
-backpropagation can use whichever is chosen:
-    tanh     outputs -1 to 1, smooth, centred on zero
-    sigmoid  outputs 0 to 1, smooth
-    relu     max(0, z), fast but made of straight-line pieces
-The derivatives are written in terms of each activation's output, which the forward
-pass already stores.
-
-Choice of activation function
-The three activation functions were compared on the [2, 64, 64, 24] network with Adam
-(learning rate 0.001) for 3,000 epochs:
-    ReLU      final loss 0.0000392
-    tanh      final loss 0.0000949   (selected for the final model)
-    sigmoid   final loss 0.0002329
-
-Sigmoid had the highest loss because its outputs are only between 0 and 1, so they are
-not centred on zero, which slows down the weight updates during training.
-
-ReLU reached a lower training loss than tanh. This is likely because the training data
-is made by joining the four key frames with straight lines, and ReLU is itself made of
-straight-line pieces, so it can follow the sharp corners of the data more closely.
-
-Even so, tanh was kept for the final model. It is centred on zero like the sine and
-cosine inputs, it avoids "dead" neurons (ReLU neurons can get stuck outputting zero),
-and it gives smooth curves across the whole cycle. In predicted_vs_target.png the
-network's dashed line sits almost exactly on top of the target for all 24 joints, with
-an average error of only about 0.37 degrees (the largest errors, up to about 4 degrees,
-are at the sharp key-frame corners).
-
-The output layer has no activation (it is linear), because the joint angles range from
-about -85 to +45 degrees (-1.5 to +0.8 radians), which is outside the range of both
-tanh (-1 to 1) and sigmoid (0 to 1).
-
+The population starts random within the joint limits and is scored with fitness(). Each generation: copy the elite, update sigma, breed (two tournament parents, crossover, mutation) until full, evaluate, and log best and mean fitness. The loop stops if fitness reaches 0.999, but the best mirrored gait has cost 289.4 (fitness about 0.0034), so every run uses the full 1000 generations.
  
-Weights start small and random, scaled by 1/sqrt(inputs) so signals do not grow or
-fade as they pass through the layers. ReLU uses sqrt(2/inputs) (He initialisation)
-because it sets about half its inputs to zero, so needs larger starting weights to
-keep the signal the same size. Biases start at zero.
-
-Final architecture (FINAL in Neural/main.py): [2, 64, 64, 24], 5,912 trainable parameters
-  - Input layer (2 neurons): takes the sine and cosine of the gait phase. Using these
-    means the end of the walking cycle joins smoothly back to the start, with no jump.
-  - Hidden layers (two layers of 64 neurons, tanh): these learn the coordinated
-    movement of all eight legs in the tetrapod gait.
-  - Output layer (24 neurons, no activation): outputs the joint angles for every leg
-    (8 legs x 3 joints) in radians, ordered L1..L4, R4..R1. Having no activation here
-    allows both positive and negative joint angles. The network predicts all 24
-    angles at once, so separate networks for each leg are not needed.
-
-Why [2, 64, 64, 24]? (Neural/results/experiments.csv and experiments.png)
-We trained five network configurations, each for 3,000 updates with the Adam
-optimiser, and compared their final loss (MSE, lower is better):
-    [2, 24]                    72 parameters    loss 0.0070645
-    [2, 8, 24]                240 parameters    loss 0.0020479
-    [2, 64, 24]             1,752 parameters    loss 0.0001800
-    [2, 64, 64, 24]         5,912 parameters    loss 0.0000949   (selected)
-    [2, 128, 128, 128, 24] 36,504 parameters    loss 0.0000334
-
-The simplest model, with no hidden layer, could not capture the rapid transitions
-between leg movements, so it had the highest loss. Adding hidden neurons improved
-performance a lot, and adding a second layer of 64 neurons nearly halved the loss
-again. Our chosen architecture has an average error of only about 0.37 degrees, both
-on the training data and on unseen in-between phases, and all its joint angles stay
-within their limits.
-
-Although the largest network reached a loss about three times lower, it needed over
-six times as many parameters, making it slower and more likely to overfit given the
-small dataset of 300 samples. The [2, 64, 64, 24] configuration is therefore the best
-balance between accuracy and model size.
+Every setting is a keyword argument, so main.py runs the full comparison (population 200, 1000 generations) and ga_experiments.py varies crossover, mutation, seed and a smaller 100 x 400 budget without duplicating code. The larger budget reaches 289.4 against a mean of about 416, but runtime grows with population x generations, so the 20 ablation runs (4 settings x 5 seeds) use the smaller one.
  
-3. Loss
-Mean squared error (MSE): the average of (prediction - target)^2 over every angle in
-every sample. It suits regression: errors cannot cancel out, large mistakes cost more
-than small ones, and its derivative is simple. 0 means a perfect match.
+5. GA VISUALISATION (viz.py, main.py, ga_experiments.py)
  
-4. Backpropagation
-backward() uses the chain rule to find how the loss changes with every weight and
-bias, starting from the output error and moving back one layer at a time:
-    dLoss/dW = (layer input)^T x delta,   dLoss/db = sum of delta
-then passes delta back through W and multiplies by the activation's derivative.
-These gradients are what the training method uses to update the weights.
+plot_histories() shows best and mean cost on a log scale (fitness.png), because raw fitness stays near zero early on. The best line never rises because of elitism, and the mean stays above it, showing diversity. plot_costs() shows the six weighted costs on a log bar chart (costs.png). plot_key_frames() draws the four key frames in 3D, showing alternating leg groups lifted in frames 0 and 2 and all eight feet down in frames 1 and 3. full_gait() interpolates the key frames into 300 periodic poses, animate() saves a 25 fps GIF and export_gait() writes gait.csv in degrees. The console diagnostics confirm the gait meets the rules: stance feet are at -0.68 to -0.75, swing feet at -0.21 to -0.45, and strides are 0.72 to 0.81 (minimum 0.5). Fitness only scores the four key frames, so interpolated frames are a linear approximation. ga_experiments.py runs four GA versions over five seeds each (ga_ablation.png), which is the evidence for the encoding and operator choices.
  
-5. Saving and loading
-save_model() stores every layer's weights and biases, plus the activation used, in
-one .npz file, so the trained network can be reloaded with load_model() and used
-without retraining.
-
-
-NEURAL NETWORK TRAINING METHOD (nntrainingmethod.py)
-====================================================  
-
-ASSUMPTIONS
------------
-
-1. The network, forward pass, backpropagation and MSE loss come from
-   neuralnetwork.py (nn.forward_with_cache, nn.backward, nn.mse_loss). This file only
-   decides how the weights are updated.
-2. Training uses the 300 samples made by make_dataset(): X is (sin, cos) of the phase
-   and Y is the 24 joint angles in radians.
-3. All three optimisers are written from scratch in NumPy. No library is used.
-4. The default settings come from the final configuration in main.py: Adam,
-   learning rate 0.001, 3,000 epochs, full batch.
-5. Every run uses the same random seed (42), so results can be repeated and compared.
-6. A run counts as "diverged" if its final loss is not finite or is higher than the
-   loss before training.
-7. Nothing runs on import. main.py calls the functions in this file.
-
-
-EXPLANATION
------------
-
-1. Optimisers
-Each optimiser has a step(params, grads) function that returns the updated weights,
-so only the update rule differs between them:
-    GradientDescent  w = w - lr * gradient
-    Momentum         keeps a running "velocity" of past gradients (beta = 0.9), so
-                     steps speed up in directions that stay consistent and wobble
-                     less where the gradient keeps changing sign
-    Adam             momentum (m) plus a per-weight step size scaled by the recent
-                     gradient size (v), with beta1 = 0.9 and beta2 = 0.999. m_hat
-                     and v_hat correct the bias caused by starting m and v at zero
-They are stored in the OPTIMISERS dictionary, so any one can be chosen by name.
-
-Gradient descent is the simplest baseline, momentum smooths the updates, and Adam
-adapts the step size for each weight, which usually makes the learning rate easier
-to tune.
-
-2. Training loop
-train() builds a new network with the fixed seed, then repeats for each epoch:
-forward pass, backpropagation, then one optimiser step. With batch_size=None every
-sample is used for each update (full batch). Otherwise the samples are shuffled each
-epoch and split into mini-batches, with one update per batch. The loss is always
-measured on all the training samples, and loss_history[0] is the loss before any
-training, so the curve shows the full improvement. It returns the loss history and
-the trained weights.
-
-One loop is used for every experiment, so any difference in results comes from the
-setting being changed and not from different code. Overflow warnings are suppressed
-because a learning rate that is too high can overflow, and those runs are reported as
-diverged instead of crashing the program.
-
-3. Experiments
-experiment_list() defines six experiments. Each changes ONE setting and keeps the
-rest equal to the base configuration:
-    Architecture              no hidden layer (linear), 8, 64, 64x64, 128x128x128
-    Activation function       tanh, relu, sigmoid
-    Learning rate (GD)        0.01, 0.05, 0.1, 0.5, 1.0, 5.0
-    Learning rate (Adam)      0.0001, 0.001, 0.01, 0.1
-    Batch size                full (300), 64, 32, 8
-    Optimiser                 GD 0.1, Momentum 0.1, Adam 0.001, Adam 0.01
-
-Changing one setting at a time shows which choice caused a difference. The learning
-rates for gradient descent go up to 5.0 on purpose, to show where it stops working.
-
-4. Results
-run_experiments() runs every experiment and prints a table of the number of
-parameters, the number of weight updates and the final loss for each run. It saves
-the loss curves as experiments.png (six graphs, log scale so large and small losses
-fit on one graph) and the table as experiments.csv. Diverged runs are named in the
-legend instead of being plotted. Parameter counts are included because a bigger
-network has more capacity, which does not make it a better design.
-
-Final training choices
-FINAL in Neural/main.py uses Adam with a learning rate of 0.001 and a full batch of all
-300 samples, based on experiments.csv and experiments.png.
-
-Learning rate: too low learns slowly (Adam 0.0001 ends at 0.0006544, GD 0.01 at
-0.0069196), while too high overshoots: Adam 0.1 oscillates (0.0016597), Adam 0.01 keeps
-spiking (it dips lower between spikes but ends at 0.0001322), and GD 5.0 diverges.
-Adam 0.001 gives a smooth curve and the lowest final loss (0.0000949).
-
-Optimiser: with the same 3,000 updates, Adam 0.001 (0.0000949) beats Momentum 0.1
-(0.0001686) and GD 0.1 (0.0003754), because it adapts the step size for each weight
-as well as using momentum.
-
-Batch size: smaller batches end lower (64: 0.0000262, 32: 0.0000383, 8: 0.0000131),
-but they make far more updates (15,000 to 114,000 vs 3,000) and their loss curves are
-much noisier. With only 300 samples, full batch is fast, smooth and repeatable, and
-still reaches an average error of about 0.37 degrees.
-
-5. Limitations
-Smaller batches make more weight updates per epoch (batch 8 on 300 samples is 38
-updates, full batch is 1), so batch sizes are not compared on equal numbers of
-updates. Every result uses one random seed, so small differences may not be
-meaningful. The loss is measured on the training samples only, so the experiments
-show how fast training works and not how well the network generalises. That is
-checked separately with the held-out test points from make_dataset(offset=0.5).
-
-Functions:
-  GradientDescent, Momentum, Adam   the three optimisers
-  train()                           trains one network and returns loss history, weights
-  experiment_list()                 defines the six experiments
-  run_experiments()                 runs them, saves experiments.png and experiments.csv
-
-
-
-NEURAL NETWORK EVIDENCE: BACKPROPAGATION CHECK AND EVALUATION (nn_backprop_check.py)
-====================================================================================
-
-ASSUMPTIONS
------------
-
-1. The network, backpropagation, loss and dataset functions come from
-   neuralnetwork.py. This file does not train anything. It checks that backpropagation
-   is correct, measures how accurate the trained network is, and draws the results.
-2. The "target" is the GA's gait. Errors are reported in degrees so they are easy to
-   read, even though the network works in radians.
-3. The joint limits come from config.py (low and high, in radians). If config.py or
-   those values are missing, the limit check is skipped with a message instead of
-   crashing.
-4. The spider drawn in plot_poses() is a simplified stick model used only for the
-   picture. Its segment lengths and leg directions are not exactly the ones in
-   config.py, and changing them changes the picture, not the training or the error
-   numbers.
-5. Nothing runs on import. main.py calls the functions in this file.
-
-
-EXPLANATION
------------
-
-1. Gradient check (gradient_check)
-A falling loss does not prove backpropagation is correct, because a wrong gradient
-can still reduce the loss. So each gradient is checked a second, independent way.
-For a weight w, the code nudges it up and down by a tiny amount e (1e-6) and measures
-how the loss changes:
-    numerical gradient = (Loss(w + e) - Loss(w - e)) / (2e)
-This is compared with the gradient from backward() using the relative error:
-    |numerical - backprop| / (|numerical| + |backprop|)
-It builds a new network with a fixed seed, uses 20 random samples, and checks 25
-randomly chosen entries in every weight matrix and bias vector, putting each weight
-back after the test. A small floor (1e-7) on the scale stops rounding noise on
-near-zero gradients from looking like a large error. It prints the worst relative
-error for every layer and returns the worst overall. A very small error (around 1e-6
-or less) means backpropagation is correct.
-
-2. Evaluation (error_summary, evaluate)
-Errors are converted to degrees. For each test set the table shows the MSE, the mean
-absolute error and the maximum error. Three sets are used:
-    training samples    the points the network trained on
-    in-between phases   points halfway between the training samples, which the network
-                        never trained on
-    GA key frames       the exact poses the GA produced
-Low error on the in-between phases shows the network has learned the smooth motion
-between samples and has not just memorised them.
-
-3. Joint limit check (joint_limit_report)
-Compares every predicted angle with the caps in config.py and reports whether they
-are all inside, or the percentage outside and the worst excess in degrees. This links
-the network back to the GA's joint-limit rule, so the network's output is a valid
-gait.
-
-4. Plots
-    plot_convergence()           loss against epoch on a log scale, to show the network
-                                 converging (convergence.png: falls smoothly from
-                                 0.770 to 0.0000949)
-    plot_predicted_vs_target()   all 24 joints, one panel per leg: target (thick,
-                                 faint) against the network (dashed) at in-between
-                                 phases (predicted_vs_target.png:
-                                 the curves match closely,
-                                 with the largest errors at the sharp key-frame corners)
-    plot_joint_errors()          mean absolute error for each of the 24 joints, to
-                                 show which joints are hardest to learn (joint_errors.png:
-                                 every joint is below 0.75 deg; the
-                                 wider-swinging tibia joints are highest, up to about
-                                 0.73 deg for R3 tibia)
-    plot_poses()                 target and predicted spider drawn on top of each other
-                                 at several key frames, with the mean error in the title (poses.png:
-                                 frames 0, 75, 150 and 225 overlap closely,
-                                 1.12 to 1.28 deg mean error at those corners)
-Each figure is saved as an image file by a shared _finish() helper. The colours are
-fixed so the lines stay easy to tell apart.
-
-5. Limitations
-The in-between targets are made with the same interpolation as the training data, so
-the test shows the network is smooth between samples. It does not show the network
-could invent a different gait. The pose drawing is a simplified stick model and not
-the spider model used by the GA, so it is only a visual guide. The gradient check
-tests randomly chosen weights, not every weight, and uses a small number of samples.
-
-Functions:
-  gradient_check()             backpropagation against a numerical gradient
-  error_summary()              MSE, mean and maximum error in degrees
-  evaluate()                   error table on three test sets plus the limit check
-  joint_limit_report()         are the predicted angles inside the caps?
-  plot_convergence()           loss curve
-  plot_predicted_vs_target()   target against network for all joints
-  plot_joint_errors()          error per joint
-  plot_poses()                 3D spider, target against network
-
-
-OVERALL REFLECTION AND IMPROVEMENTS
-===================================
-
-1. Reflection
-The network accurately replicates this gait, with an average error of about 0.37
-degrees and all angles staying within the joint limits. However, since it relies
-solely on the phase as input, it cannot generate different gaits.
-
-2. Possible improvements
-  - Train on various GA gaits and include additional inputs like walking speed or
-    turning direction, allowing the network to adjust its stride rather than just
-    mimic one gait.
-  - Implement a more challenging test with multiple runs: withhold an entire gait or
-    a block of phases (the halfway test points are too easy, because they come from
-    the same interpolation as the training data) and run the experiments across
-    several random seeds instead of just one. 
+PART 2: NEURAL NETWORK (written from scratch in NumPy)
  
+6. DATA (neuralnetwork.py)
+ 
+The network learns one gait: given a moment in the walk cycle, it outputs the 24 joint angles. It loads gait.csv (300 x 24, degrees, no header), the mirrored GA's key frames expanded by periodic linear interpolation. make_dataset() samples 300 evenly spaced phases, looping back to frame 0, and converts targets to radians (about -1.5 to +0.8, already well scaled, so no normalisation).
+ 
+Input X (2 values): sin(2*pi*phase) and cos(2*pi*phase). With these the end of the cycle sits next to the start, so the network sees a loop; two values are needed because sine alone repeats twice. Output Y (24 values): joint angles in radians, ordered L1-L4, R4-R1. Test data: make_dataset(offset=0.5) gives phases halfway between training samples, which the network never trains on, so it shows whether the network learned smooth motion and did not just memorise. load_keyframes() stops on a missing file, wrong shape or NaN values, and warns if the numbers look like radians.
+ 
+7. NETWORK, ACTIVATION AND LOSS
+ 
+Each layer has a weight matrix and bias vector. Hidden layers apply an activation and the output layer does not, because joint angles (-85 to +45 degrees) lie outside the range of tanh and sigmoid. Weights start small and random, scaled by 1/sqrt(inputs) (ReLU uses sqrt(2/inputs)), with zero biases.
+ 
+Activations on [2, 64, 64, 24] with Adam 0.001 for 3,000 epochs: ReLU 0.0000392, tanh 0.0000949 (selected), sigmoid 0.0002329. Sigmoid is worst because its outputs are not centred on zero. ReLU is lower, likely because the data is straight lines joined at corners, which ReLU can follow. tanh was kept because it is centred like the sine and cosine inputs, avoids dead neurons and gives smooth curves.
+ 
+Architecture (final loss, 3,000 updates, Adam):
+- [2, 24], 72 parameters: 0.0070645
+- [2, 8, 24], 240: 0.0020479
+- [2, 64, 24], 1,752: 0.0001800
+- [2, 64, 64, 24], 5,912: 0.0000949 (selected)
+- [2, 128, 128, 128, 24], 36,504: 0.0000334
+With no hidden layer the network cannot follow the rapid transitions, and a second layer of 64 neurons nearly halves the loss again. The largest network is about three times lower but needs over six times the parameters, so on 300 samples it is slower and more likely to overfit. [2, 64, 64, 24] is the best balance.
+ 
+Loss is mean squared error: errors cannot cancel, large errors cost more, and the derivative is simple.
+ 
+8. BACKPROPAGATION
+ 
+backward() uses the chain rule from the output back: dLoss/dW = (layer input)^T x delta and dLoss/db = sum of delta, then delta is passed back through W and multiplied by the activation's derivative. gradient_check() verifies this independently, because a falling loss does not prove the gradients are right. It nudges randomly chosen weights by e = 1e-6 and compares the numerical gradient (L(w+e) - L(w-e)) / 2e with backprop using relative error. An error around 1e-6 or less means backpropagation is correct. convergence.png shows the loss falling smoothly from 0.770 to 0.0000949.
+ 
+9. TRAINING METHOD (nntrainingmethod.py)
+ 
+Gradient descent, momentum (beta 0.9) and Adam (beta1 0.9, beta2 0.999) are written from scratch. One train() function with a fixed seed (42) is used for every experiment, so differences come only from the setting changed. A run counts as diverged if its loss is not finite or ends above its start.
+ 
+- Learning rate: Adam 0.0001 is too slow (0.0006544), Adam 0.1 oscillates (0.0016597), Adam 0.01 keeps spiking (0.0001322), and gradient descent at 5.0 diverges. Adam 0.001 is smooth and lowest (0.0000949).
+- Optimiser: Adam 0.0000949, momentum 0.0001686, gradient descent 0.0003754, because Adam adapts the step per weight.
+- Batch size: smaller batches end lower (batch 8: 0.0000131) but need 15,000 to 114,000 updates against 3,000 and are noisier. Full batch is fast, smooth and repeatable, and was chosen (Adam 0.001, full batch).
+Limitations: smaller batches make more updates per epoch, so the comparison is not equal, and every result uses one seed.
+ 
+10. RESULTS (nn_backprop_check.py)
+ 
+The network averages about 0.37 degrees of error on both training data and unseen in-between phases, so it has learned the motion. The largest errors, up to about 4 degrees, are at the sharp key-frame corners (predicted_vs_target.png). Every joint is under 0.75 degrees mean error, with the wider-swinging tibia joints highest (joint_errors.png). All angles stay within the joint limits. After training, save_predicted_gait() in Neural/main.py converts the 300 predicted poses to degrees and saves Neural/results/predicted.csv in the same format as gait.csv, so it can be played in Webots. The model is saved as an .npz file.
+ 
+
