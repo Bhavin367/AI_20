@@ -265,4 +265,88 @@ These gradients are what the training method uses to update the weights.
 save_model() stores every layer's weights and biases, plus the activation used, in
 one .npz file, so the trained network can be reloaded with load_model() and used
 without retraining.
+
+Neural Network (neural.network.py)
+NEURAL NETWORK TRAINING METHOD (nntrainingmethod.py)    
+ASSUMPTIONS
+
+1. The network, forward pass, backpropagation and MSE loss come from
+   neuralnetwork.py (nn.forward_with_cache, nn.backward, nn.mse_loss). This file only
+   decides how the weights are updated.
+2. Training uses the 300 samples made by make_dataset(): X is (sin, cos) of the phase
+   and Y is the 24 joint angles in radians.
+3. All three optimisers are written from scratch in NumPy. No library is used.
+4. The default settings come from the final configuration in main.py: Adam,
+   learning rate 0.001, 3,000 epochs, full batch.
+5. Every run uses the same random seed (42), so results can be repeated and compared.
+6. A run counts as "diverged" if its final loss is not finite or is higher than the
+   loss before training.
+7. Nothing runs on import. main.py calls the functions in this file.
+
+
+EXPLANATION
+1. Optimisers
+Each optimiser has a step(params, grads) function that returns the updated weights,
+so only the update rule differs between them:
+    GradientDescent  w = w - lr * gradient
+    Momentum         keeps a running "velocity" of past gradients (beta = 0.9), so
+                     steps speed up in directions that stay consistent and wobble
+                     less where the gradient keeps changing sign
+    Adam             momentum (m) plus a per-weight step size scaled by the recent
+                     gradient size (v), with beta1 = 0.9 and beta2 = 0.999. m_hat
+                     and v_hat correct the bias caused by starting m and v at zero
+They are stored in the OPTIMISERS dictionary, so any one can be chosen by name.
+
+Gradient descent is the simplest baseline, momentum smooths the updates, and Adam
+adapts the step size for each weight, which usually makes the learning rate easier
+to tune.
+
+2. Training loop
+train() builds a new network with the fixed seed, then repeats for each epoch:
+forward pass, backpropagation, then one optimiser step. With batch_size=None every
+sample is used for each update (full batch). Otherwise the samples are shuffled each
+epoch and split into mini-batches, with one update per batch. The loss is always
+measured on all the training samples, and loss_history[0] is the loss before any
+training, so the curve shows the full improvement. It returns the loss history and
+the trained weights.
+
+One loop is used for every experiment, so any difference in results comes from the
+setting being changed and not from different code. Overflow warnings are suppressed
+because a learning rate that is too high can overflow, and those runs are reported as
+diverged instead of crashing the program.
+
+3. Experiments
+experiment_list() defines six experiments. Each changes ONE setting and keeps the
+rest equal to the base configuration:
+    Architecture              no hidden layer (linear), 8, 64, 64x64, 128x128x128
+    Activation function       tanh, relu, sigmoid
+    Learning rate (GD)        0.01, 0.05, 0.1, 0.5, 1.0, 5.0
+    Learning rate (Adam)      0.0001, 0.001, 0.01, 0.1
+    Batch size                full (300), 64, 32, 8
+    Optimiser                 GD 0.1, Momentum 0.1, Adam 0.001, Adam 0.01
+
+Changing one setting at a time shows which choice caused a difference. The learning
+rates for gradient descent go up to 5.0 on purpose, to show where it stops working.
+
+4. Results
+run_experiments() runs every experiment and prints a table of the number of
+parameters, the number of weight updates and the final loss for each run. It saves
+the loss curves as experiments.png (six graphs, log scale so large and small losses
+fit on one graph) and the table as experiments.csv. Diverged runs are named in the
+legend instead of being plotted. Parameter counts are included because a bigger
+network has more capacity, which does not make it a better design.
+
+5. Limitations
+Smaller batches make more weight updates per epoch (batch 8 on 300 samples is 38
+updates, full batch is 1), so batch sizes are not compared on equal numbers of
+updates. Every result uses one random seed, so small differences may not be
+meaningful. The loss is measured on the training samples only, so the experiments
+show how fast training works and not how well the network generalises. That is
+checked separately with the held-out test points from make_dataset(offset=0.5).
+
+Functions:
+  GradientDescent, Momentum, Adam   the three optimisers
+  train()                           trains one network and returns loss history, weights
+  experiment_list()                 defines the six experiments
+  run_experiments()                 runs them, saves experiments.png and experiments.csv
  
