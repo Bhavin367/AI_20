@@ -118,3 +118,17 @@ Justification:
 This reduces the chromosome size from 96 to 48 genes, reducing the search space and potentially making optimisation more efficient. It also encourages symmetrical movement.
 
 However, this introduces a trade-off: the algorithm cannot independently optimise all eight legs, meaning it loses the flexibility to discover asymmetric gait patterns.
+
+
+NEURAL NETWORK
+==================
+MAIN NEURAL NETWORK IMPLEMENTATION (main.py)
+---------------------------------------------
+
+The main.py file is the main controller of the neural network system, designed to predict the walking movement (gait) of a robotic spider. It connects the different Python modules responsible for data preparation, training, testing and evaluation.
+
+The neural network uses two inputs representing the walking cycle, two hidden layers containing 64 neurons each, and 24 outputs representing the spider's joint angles. It uses the Tanh activation function and Adam optimiser, with a learning rate of 0.001 over 3,000 training epochs.
+
+Before training, the program performs gradient checking to ensure that backpropagation works correctly. It also runs experiments using different configurations to compare neural network performance.
+
+Finally, the program saves the trained model, evaluates its predictions and generates graphs to visualise its accuracy, training loss and joint errors. It also exports the predicted joint angles into a CSV file compatible with Webots, allowing the robotic spider's movement to be simulated.
