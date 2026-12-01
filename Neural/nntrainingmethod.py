@@ -19,9 +19,7 @@ import neuralnetwork as nn
 COLOURS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]
 
 
-# ===========================================================================
-# 1. OPTIMISERS
-# ===========================================================================
+
 # Each optimiser has step(params, grads) and returns the updated weights.
 # Only the update rule differs.
 
@@ -81,9 +79,8 @@ class Adam:
 OPTIMISERS = {"gd": GradientDescent, "momentum": Momentum, "adam": Adam}
 
 
-# ===========================================================================
-# 2. TRAINING LOOP
-# ===========================================================================
+
+# 2 TRAINING LOOP
 def train(X, Y, layers, activation="tanh", optimiser="adam", lr=0.001,
           batch_size=None, epochs=3000, seed=42):
     """Train a new network and return (loss_history, params).
@@ -112,16 +109,10 @@ def train(X, Y, layers, activation="tanh", optimiser="adam", lr=0.001,
     return history, params
 
 
-# ===========================================================================
+
 # 3. EXPERIMENTS
-# ===========================================================================
+
 # Each experiment changes ONE setting and keeps the rest equal to `base`
-# (the final configuration in main.py).
-#
-# Fairness notes for the write-up:
-#   - Smaller batches make more weight updates per epoch (batch 8 on 300
-#     samples is 38 updates, full batch is 1), so compare the update counts.
-#   - Results use one random seed. Small differences may not be meaningful.
 
 def experiment_list(base):
     """(title, [(label, settings changed from base), ...]) for each experiment."""
