@@ -262,6 +262,53 @@ The two individuals with the highest fitness are copied directly into the next g
 Justification:
 Elitism ensures that the best solutions found so far are not lost through genetic operations. However, keeping too many elite individuals can reduce population diversity and cause premature convergence.
 
+ALGORITHM DESIGN (evolve() in ga_op.py and ga_mirror.py)
+========================================================
+
+1. Initialisation
+The evolve() function begins by generating a population of random chromosomes within
+the joint limits [LOWER, UPPER]. It uses random_genome() to ensure that each initial
+gait is physically valid, then evaluates each chromosome with the fitness() function.
+
+2. Generation loop
+Within evolve(), each generation consists of five key steps:
+  - Elitism: the top-performing individuals (default 2) are carried over unchanged to
+    the next generation.
+  - Step size adjustment: the Gaussian noise sigma is updated by sigma_schedule()
+    (from 0.15 down to 0.02) if adaptive=True. If adaptive=False, a fixed sigma of 0.1
+    is used.
+  - Breeding: two parents are selected by tournament selection (k=3), then crossover
+    is applied (default block_uniform_crossover, probability 0.9). The children are
+    mutated with a per-gene probability of 0.05, using the current sigma, and a
+    per-block reset probability of 0.03, until the population is full.
+  - Evaluation: the whole new population is scored with fitness().
+  - Logging: the best and mean fitness are recorded every generation for
+    images/fitness.png, and progress is printed to the console during the run.
+
+3. Termination
+The loop stops early if the best fitness reaches the target of 0.999. Otherwise it
+runs for the full number of generations. In practice, because foot distance errors
+are scaled by DIST_SCALE = 100 and squared, even the best mirrored gait has a total
+cost of 289.4 (fitness of about 0.0034, far below 0.999). So the GA always uses the
+full 1000-generation budget to keep refining the gait.
+
+4. Tunable parameters
+The run budgets are in config.py: population_size = 200, generations = 1000,
+ablation_population_size = 100 and ablation_generations = 400. Every setting in
+evolve() is a keyword argument (pop_size, generations, pc, pm, pm_block, k, elite,
+crossover, adaptive, sigma_fixed, target, seed and verbose). This lets main.py run the
+full 200 x 1000 comparison (with GENERATIONS = 1000 and POP_SIZE = 200 set at the top
+of main.py), while ga_experiments.py changes the crossover, adaptive mutation, seed and
+the 100 x 400 budget without duplicating any of the GA loop code.
+
+5. Population and generations trade-off
+Using 200 individuals over 1000 generations explores many leg combinations early on,
+and leaves enough generations for the adaptive sigma_schedule() to fine-tune foot
+placement down to a cost of 289.4 (compared with a mean of about 416 at 100 x 400).
+The trade-off is that runtime grows with pop_size x generations evaluations per run,
+which is why ga_experiments.py uses a smaller 100 x 400 budget for its 20 runs
+(4 settings x 5 random seeds).
+
 
 CHROMOSOME ENCODING
 ===================
