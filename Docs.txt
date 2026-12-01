@@ -1,8 +1,12 @@
 GENETIC ALGORITHM
 ==================
+
 FITNESS FUNCTION (fitness.py)
+=============================
 
 ASSUMPTIONS
+-----------
+
 1. A genome is one full gait cycle: 4 frames x 8 legs x 3 joints = 96 genes, in
    degrees (see chromosome encoding). The fitness function scores the whole cycle,
    not a single pose.
@@ -25,6 +29,8 @@ ASSUMPTIONS
 
 
 EXPLANATION
+-----------
+
 1. Overall score
 Six rules each return a cost: 0 when the rule is satisfied, growing the more it is
 broken. total_cost() multiplies each cost by its weight and adds them together.
@@ -118,13 +124,24 @@ It also pushes the robot to walk straight.
 10. Weights and trade-offs
 The weights decide which rule wins when rules disagree. Some rules pull against each
 other, such as a long stride against the joint limits, or symmetry against lifting.
+In config.py, w_ground is set to 2.0 while the other five weights are 1.0, because
+planted feet hold the body up and floating or sinking feet is the most serious failure.
+
+In images/costs.png (from main.py), the best 48-gene mirrored gait reduces limit, sym,
+lift, and stride all to 0, leaving only ground (89.0) and slip (111.4) for a total
+cost of 289.4. By contrast, a "standing still" pose scores a total cost of 101,636
+— mostly because its feet do not reach the ground (ground 40,818 x weight 2.0), plus
+20,000 from stride_cost for not taking a step. This confirms the function strongly
+penalises any stationary or non-walking pose.
 
 11. Limitations
 The fitness function does not model physics or momentum, and foot positions come
 from a simplified model. Balance comes from the gait pattern (at least 4 feet down)
 and not from a centre-of-mass check. The body is assumed to walk straight forward, so
 turning is not rewarded, and the stepping order is fixed so the GA only optimises
-the joint angles.
+the joint angles. In addition, stride_cost stops penalising once a leg reaches 0.5, so
+strides longer than 0.5 are not rewarded and the GA learns a stable walk rather than a
+fast one.
 
 Functions:
   limit_cost()      cost of angles outside their caps
@@ -283,6 +300,8 @@ Our design choices:
  
  
 EXPLANATION
+-----------
+
 One chromosome is one full gait cycle: 4 frames x 8 legs x 3 joints = 96 genes,
 stored flat, frame after frame (genes 0-23 = frame 0, 24-47 = frame 1, and so on).
 Each block of 24 genes is one pose in the format the spider model takes.
@@ -341,6 +360,8 @@ NEURAL NETWORK (neuralnetwork.py)
 =================================
  
 ASSUMPTIONS
+-----------
+
 1. The network learns one gait: given a moment in the walk cycle, it outputs the 24
    joint angles for that moment.
 2. The gait is cyclic: the last key frame blends straight back into the first.
@@ -359,6 +380,8 @@ ASSUMPTIONS
  
  
 EXPLANATION
+-----------
+
 1. Data
 The GA only gives a few key frames (4 in our encoding), which is far too few to train
 on. make_dataset() creates 300 evenly spaced points (phases) across one cycle and
@@ -438,6 +461,8 @@ ASSUMPTIONS
 
 
 EXPLANATION
+-----------
+
 1. Optimisers
 Each optimiser has a step(params, grads) function that returns the updated weights,
 so only the update rule differs between them:
@@ -506,8 +531,11 @@ Functions:
 
 
 NEURAL NETWORK EVIDENCE: BACKPROPAGATION CHECK AND EVALUATION (nn_backprop_check.py)
+====================================================================================
 
 ASSUMPTIONS
+-----------
+
 1. The network, backpropagation, loss and dataset functions come from
    neuralnetwork.py. This file does not train anything. It checks that backpropagation
    is correct, measures how accurate the trained network is, and draws the results.
@@ -524,6 +552,7 @@ ASSUMPTIONS
 
 
 EXPLANATION
+-----------
 
 1. Gradient check (gradient_check)
 A falling loss does not prove backpropagation is correct, because a wrong gradient
