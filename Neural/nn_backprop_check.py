@@ -15,18 +15,16 @@ import neuralnetwork as nn
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
 
 
-# ===========================================================================
+
 # 1. GRADIENT CHECK
-# ===========================================================================
+
 # A falling loss does not prove backprop is right: a wrong gradient can still
 # reduce the loss. So each gradient is checked a second, independent way. For
 # a weight w, nudge it up and down by a small amount e:
-#
 #   numerical gradient = (Loss(w + e) - Loss(w - e)) / (2e)
-#
 # and compare it with backprop using the relative error
-#
 #   |numerical - backprop| / (|numerical| + |backprop|)
+
 def gradient_check(X, Y, layers, activation="tanh", n_samples=20,
                    checks_per_param=25, eps=1e-6, seed=0):
     """Check randomly chosen weights and biases. Returns the worst error."""
@@ -64,9 +62,9 @@ def gradient_check(X, Y, layers, activation="tanh", n_samples=20,
     return worst_overall
 
 
-# ===========================================================================
+
 # 2. EVALUATION
-# ===========================================================================
+
 def error_summary(pred, Y):
     """Loss in radians squared, and angle errors in degrees."""
     err = np.abs(np.rad2deg(pred - Y))
@@ -118,9 +116,7 @@ def joint_limit_report(pred):
             f"the limits (worst by {excess.max():.3f} deg).")
 
 
-# ===========================================================================
 # 3. PLOTS
-# ===========================================================================
 def _finish(fig, path):
     fig.tight_layout()
     fig.savefig(path, dpi=150)
@@ -176,10 +172,11 @@ def plot_joint_errors(pred, Y, path):
     _finish(fig, path)
 
 
-# ---- Spider poses ---------------------------------------------------------
+# Spider poses 
 # A simplified stick model for drawing only. CHECK THESE against the model the
 # GA uses (lengths, leg directions and the sign of each angle) and edit them to
 # match. They change the picture, not the training or the error numbers.
+
 BODY_RADIUS = 0.5
 SEGMENTS = (0.3, 0.8, 1.0)                           # coxa, femur, tibia lengths
 LEG_DIRECTION = {"L1": 45, "L2": 75, "L3": 105, "L4": 135,       # degrees from the
