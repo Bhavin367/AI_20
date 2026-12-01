@@ -6,7 +6,7 @@ from controller import Robot
 # =========================================================
 # SETTINGS
 # =========================================================
-GAIT_FILE = "predicted.csv"      # "gait.csv" for ga's output or "predicted.csv" for the neural network's output
+GAIT_FILE = "gait.csv"      # "gait.csv" for ga's output or "predicted.csv" for the neural network's output
 CYCLE_SECONDS = 0.8         # time for one full gait cycle (bigger = slower)
 STRIDE_SCALE = 0.35         # size of each step: Webots metres per GA unit
 STEP_HEIGHT = 0.15          # how high a swinging foot is lifted (m)
@@ -44,11 +44,7 @@ FORWARD_SHARE = {"1": 1.0, "2": 1 / 3, "3": -1 / 3, "4": -1.0}
 def rot_x(v, a):
     x, y, z = v
     return (x, y * math.cos(a) - z * math.sin(a), y * math.sin(a) + z * math.cos(a))
-
-
-def rot_axis(v, axis, a):
-    """Rotate vector v by angle a about a unit axis (Rodrigues' formula)."""
-    c, s = math.cos(a), math.sin(a)
+def rot_axis(v, axis, a): """Rotate vector v by angle a about a unit axis (Rodrigues' formula).""" c, s = math.cos(a), math.sin(a)
     dot = sum(i * j for i, j in zip(axis, v))
     cross = (axis[1] * v[2] - axis[2] * v[1],
              axis[2] * v[0] - axis[0] * v[2],
