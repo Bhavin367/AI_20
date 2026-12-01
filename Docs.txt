@@ -489,11 +489,24 @@ EXPLANATION
 -----------
 
 1. Data
-The GA only gives a few key frames (4 in our encoding), which is far too few to train
-on. make_dataset() creates 300 evenly spaced points (phases) across one cycle and
-linearly interpolates the joint angles between neighbouring key frames, with the last
-frame looping back to frame 0. This gives 300 training samples.
- 
+
+In Part 1, the mirrored 48-gene genetic algorithm (GA) evolves four key frames for the
+gait. The viz.export_gait() function then expands them by periodic linear
+interpolation, where frame 3 loops back to frame 0, giving 300 rows that each contain
+24 joint angles in degrees. This is the file the network loads, Neural/gait.csv
+(300 x 24).
+
+The make_dataset() function works with any number of key frames (two or more). It
+samples 300 evenly spaced phases across the cycle from these 300 frames, again looping
+back to frame 0, and converts the target angles from degrees to radians. This gives 300
+training samples, with angles from about -1.5 to +0.8 radians. This small range suits
+the tanh activation used in the hidden units, so no further normalisation is needed.
+
+Once training is complete, the save_predicted_gait() function in Neural/main.py takes
+the 300 predicted poses, converts them back to degrees, and saves them as
+Neural/results/predicted.csv. This file has the same format, so it can be played in
+Webots.
+
 Input X (2 values): the phase written as sin(2*pi*phase) and cos(2*pi*phase). A raw
 phase or frame number would put the end of the cycle far from the start; with sin/cos
 they sit next to each other on a circle, so the network sees the walk as a loop. Two
