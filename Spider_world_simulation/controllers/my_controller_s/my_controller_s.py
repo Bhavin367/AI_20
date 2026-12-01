@@ -44,7 +44,9 @@ FORWARD_SHARE = {"1": 1.0, "2": 1 / 3, "3": -1 / 3, "4": -1.0}
 def rot_x(v, a):
     x, y, z = v
     return (x, y * math.cos(a) - z * math.sin(a), y * math.sin(a) + z * math.cos(a))
-def rot_axis(v, axis, a): """Rotate vector v by angle a about a unit axis (Rodrigues' formula).""" c, s = math.cos(a), math.sin(a)
+
+def rot_axis(v, axis, a): 
+    c, s = math.cos(a), math.sin(a)
     dot = sum(i * j for i, j in zip(axis, v))
     cross = (axis[1] * v[2] - axis[2] * v[1],
              axis[2] * v[0] - axis[0] * v[2],
