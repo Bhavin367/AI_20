@@ -1,117 +1,5 @@
 GENETIC ALGORITHM
 ==================
-FITNESS FUNCTION  (fitness.py)
-=============================
-
-OVERVIEW
---------
-
-Functions: total_cost(), fitness()
-----------------------------------
-
-A genome is a full walking gait made of N_FRAMES poses, each with 24 joint angles in degrees (8 legs x 3 joints). Six rules each return a cost that is 0 when the rule is satisfied and grows the more it is broken. total_cost() multiplies each cost by its weight from config.py and adds them together. fitness() returns 1 / (1 + total_cost), so a perfect gait scores 1.0 and a badly broken one scores close to 0.
-
-Justification:
-The GA maximises fitness, but a cost is better when lower, so 1 / (1 + cost) flips it and keeps scores between 0 and 1. Costs are squared so large mistakes are punished much more than small ones. Weights let us decide which rule matters most without changing the rules.
-
-WALKING PATTERN: ALTERNATING TETRAPOD GAIT
-------------------------------------------
-
-Variables: GROUP_A, SWING, STANCE, STANCE_START, STANCE_END
------------------------------------------------------------
-
-The legs are split into two groups of four (A: L1, L3, R4, R2 and B: L2, L4, R3, R1). Each leg is either in swing (foot in the air, moving forward) or stance (foot on the ground, pushing back). Group B does what group A did half a cycle earlier, and the last frame loops back to the first.
-
-Justification:
-At most one group is in the air at a time, so at least 4 feet are always on the ground. This keeps the body balanced without needing a separate balance rule.
-
-FORWARD KINEMATICS
-------------------
-
-Function: foot_positions()
---------------------------
-
-Converts the joint angles into the (x, y, z) position of every foot, using the leg segment lengths, mount angles and coxa elevation from config.py. Angles are converted from degrees to radians inside this function.
-
-Justification:
-Four of the rules need to know where the feet are, and the angles alone cannot say that. DIST_SCALE (100) scales distance errors so they matter as much as angle errors, because distances are around 1 while angles are tens of degrees.
-
-RULE 1: JOINT LIMITS
---------------------
-
-Function: limit_cost()
-----------------------
-
-Each joint has a lowest and highest allowed angle (coxa +/-45.8, femur +/-68.8, tibia +/-85.9 degrees). Angles inside the range cost 0. Angles outside cost the squared distance past the limit.
-
-Justification:
-The coxa has the smallest range because it only swings the leg sideways, and the tibia has the largest because it must reach the ground. This rule matters most after crossover and mutation, which can push angles outside their range.
-
-RULE 2: LEFT/RIGHT SYMMETRY
----------------------------
-
-Function: sym_cost()
---------------------
-
-Each right leg should do what its left partner did half a cycle earlier, mirrored. The coxa angle is negated and the femur and tibia are unchanged (MIRROR = [-1, 1, 1]). The cost is the squared difference.
-
-Justification:
-A plain left-equals-right rule would stop the legs from alternating. Comparing with a half-cycle delay keeps the gait symmetric while letting the two sides step at different times.
-
-RULE 3: FEET ON THE GROUND
---------------------------
-
-Function: ground_cost()
------------------------
-
-During stance, the foot height must equal ground_z. Feet that are too high or too low are penalised by the squared difference.
-
-Justification:
-A pushing foot must touch the ground, and penalising both directions stops feet from going through the floor.
-
-RULE 4: FEET LIFTED DURING SWING
---------------------------------
-
-Function: lift_cost()
----------------------
-
-During swing, the foot must be between lift_height (0.2) and max_lift (0.5) above the ground. Anywhere inside this band costs 0.
-
-Justification:
-Without this rule the robot could score well by standing still with all feet down. The band stops feet dragging along the floor or waving too high.
-
-RULE 5: STRIDE LENGTH
----------------------
-
-Functions: stride_length(), stride_cost()
------------------------------------------
-
-The stride of a leg is how far its foot moves backwards between landing and lifting off. Each leg must reach at least config.stride. A longer stride costs nothing, and a shorter one is penalised by the squared shortfall.
-
-Justification:
-Rule 4 makes the legs lift and this rule makes them push, so the robot cannot lift and lower its feet in the same place.
-
-RULE 6: NO FOOT SLIPPING
-------------------------
-
-Function: slip_cost()
----------------------
-
-The body is rigid, so every planted foot must move backwards by the same amount (the average movement) and none should move sideways. Any difference from this is slipping and is penalised by the squared difference.
-
-Justification:
-Without this rule the legs could drag their feet using different stride lengths. It also pushes the robot to walk straight.
-
-WEIGHTS AND TRADE-OFFS
-----------------------
-
-Parameters: w_limit, w_sym, w_ground, w_lift, w_stride, w_slip (set in config.py)
----------------------------------------------------------------------------------
-
-Weights decide which rule wins when rules disagree. Some rules pull against each other, such as a long stride against the joint limits. [FILL IN: what you changed and what you saw when tuning.]
-
-Limitations:
-The fitness function does not model physics or momentum, and foot positions come from a simplified model. Balance comes from the gait pattern (at least 4 feet down) and not from a centre-of-mass check.
 
 FULL GENOME IMPLEMENTATION (ga_op.py)
 ======================================
@@ -231,16 +119,150 @@ This reduces the chromosome size from 96 to 48 genes, reducing the search space 
 
 However, this introduces a trade-off: the algorithm cannot independently optimise all eight legs, meaning it loses the flexibility to discover asymmetric gait patterns.
 
+CHROSOME ENCODING
+---------------------
 
-NEURAL NETWORK
-==================
-MAIN NEURAL NETWORK IMPLEMENTATION (main.py)
----------------------------------------------
-
-The main.py file is the main controller of the neural network system, designed to predict the walking movement (gait) of a robotic spider. It connects the different Python modules responsible for data preparation, training, testing and evaluation.
-
-The neural network uses two inputs representing the walking cycle, two hidden layers containing 64 neurons each, and 24 outputs representing the spider's joint angles. It uses the Tanh activation function and Adam optimiser, with a learning rate of 0.001 over 3,000 training epochs.
-
-Before training, the program performs gradient checking to ensure that backpropagation works correctly. It also runs experiments using different configurations to compare neural network performance.
-
-Finally, the program saves the trained model, evaluates its predictions and generates graphs to visualise its accuracy, training loss and joint errors. It also exports the predicted joint angles into a CSV file compatible with Webots, allowing the robotic spider's movement to be simulated.
+CHROMOSOME ENCODING
+===================
+ 
+ASSUMPTIONS
+-----------
+Spider model (taken from the provided spider model):
+1. The spider has 8 legs with 3 joints each (coxa, femur, tibia), ordered
+   L1 -> L4, then R4 -> R1.
+2. Segment lengths are coxa 1.2, femur 0.7, tibia 1.0, so a fully stretched leg is
+   2.9 long. The coxa is raised 30 degrees from horizontal.
+3. The body is an ellipse with half-length 1.5 and half-width 1.0, centred at z = 0.
+4. Legs are mounted at fixed base angles (left 45, 75, 105, 135 degrees; right -135,
+   -105, -75, -45 degrees, with 0 degrees pointing towards the head). Each leg's
+   direction is its base angle plus the evolved coxa angle.
+ 
+Our design choices:
+5. The ground is flat at z = -0.7, below the body. This is well within the leg's
+   reach of 2.9, so feet can touch the ground with the legs bent.
+6. Joint limits, the same for every leg and every frame:
+       coxa  -0.8 to 0.8 rad  (about -46 to 46 degrees)
+       femur -1.2 to 1.2 rad  (about -69 to 69 degrees)
+       tibia -1.5 to 1.5 rad  (about -86 to 86 degrees)
+   The coxa has the smallest range so legs don't swing into their neighbours; the
+   tibia, connected to the foot, has the largest so the foot can reach the ground.
+7. A gait cycle is described by 4 key poses (n_frames), played in a loop: after the
+   last frame the spider returns to the first. n_frames must be even so half a cycle
+   is a whole number of frames.
+8. A foot that is swinging forward must be lifted between 0.2 and 0.5 above the
+   ground: high enough to clear it, but not waving over the body.
+9. Each foot must push back at least 0.5 per cycle (stride), so the spider actually
+   moves forward.
+10. Joint angles are continuous, so each gene is a real number. Genes are stored in
+    degrees for readability and converted to radians before being passed to the
+    spider model.
+ 
+ 
+EXPLANATION
+-----------
+One chromosome is one full gait cycle: 4 frames x 8 legs x 3 joints = 96 genes,
+stored flat, frame after frame (genes 0-23 = frame 0, 24-47 = frame 1, and so on).
+Each block of 24 genes is one pose in the format the spider model takes.
+ 
+We encode a whole cycle rather than one pose so the fitness function can judge how
+poses follow on from each other (lifting, stride, slipping), i.e. actual walking. We
+use 4 key frames rather than every frame of the animation (~300 x 24 = 7200 genes) to
+keep the search space small and avoid jittery legs; smooth motion comes from
+interpolating between key frames.
+ 
+Real values are used instead of binary because no decoding is needed and mutation
+gives small, gradual changes to an angle instead of sudden jumps from bit flips.
+ 
+Genes are grouped by frame and then by leg, so crossover tends to pass whole poses or
+whole legs from parent to child instead of splitting them up.
+ 
+Every gene is created within its joint limits (assumption 6), so every starting gait
+is made of physically possible poses.
+ 
+Functions:
+  generate_genome()      random chromosome, every gene within its joint limits
+  generate_population()  population of chromosomes (100 x 96)
+  to_frames()            96 genes -> (4 frames, 8 legs, 3 joints)
+  from_frames()          the reverse
+ 
+ NEURAL NETWORK (neuralnetwork.py)
+=================================
+ 
+ASSUMPTIONS
+-----------
+1. The network learns one gait: given a moment in the walk cycle, it outputs the 24
+   joint angles for that moment.
+2. The gait is cyclic: the last key frame blends straight back into the first.
+3. The evolved gait is read from gait.csv, with no header, in DEGREES (the GA's
+   units). It can be one frame per row, or all genes in one row or column stored
+   frame after frame. It must have 24 values per frame and at least 2 frames.
+4. The 24 values per frame follow the GA encoding order: L1 -> L4 then R4 -> R1,
+   coxa, femur, tibia for each leg. A mirrored 48-gene genome must be expanded to all
+   8 legs first.
+5. Movement between key frames is linear, so the gait can be filled in by linear
+   interpolation.
+6. The network works in RADIANS (what the spider model expects); degrees are
+   converted when the data is loaded.
+7. 300 samples over one cycle are enough to describe the gait.
+8. Everything (network, backpropagation, loss) is written from scratch in NumPy.
+ 
+ 
+EXPLANATION
+-----------
+1. Data
+The GA only gives a few key frames (4 in our encoding), which is far too few to train
+on. make_dataset() creates 300 evenly spaced points (phases) across one cycle and
+linearly interpolates the joint angles between neighbouring key frames, with the last
+frame looping back to frame 0. This gives 300 training samples.
+ 
+Input X (2 values): the phase written as sin(2*pi*phase) and cos(2*pi*phase). A raw
+phase or frame number would put the end of the cycle far from the start; with sin/cos
+they sit next to each other on a circle, so the network sees the walk as a loop. Two
+values are needed because sin alone repeats at two points in the cycle.
+ 
+Output Y (24 values): the joint angles in radians for that moment.
+ 
+Test data: make_dataset(offset=0.5) gives the points exactly halfway between the
+training samples. The network never trains on these, so they show whether it has
+learned the smooth motion between samples rather than just memorising them.
+ 
+load_keyframes() checks the file carefully: a missing file stops the program on
+purpose (so the network can never silently train on the wrong data), and it rejects
+the wrong shape, NaN or infinite values, and warns if the numbers look like radians
+instead of degrees.
+ 
+2. Network
+Each layer has a weight matrix W and bias vector b. The forward pass computes a
+weighted sum for each layer; hidden layers then apply an activation function, while
+the output layer does not, because joint angles can take any value (regression).
+ 
+Three activation functions are available, each stored with its derivative so
+backpropagation can use whichever is chosen:
+    tanh     outputs -1 to 1, smooth, centred on zero
+    sigmoid  outputs 0 to 1, smooth
+    relu     max(0, z), fast but made of straight-line pieces
+The derivatives are written in terms of each activation's output, which the forward
+pass already stores.
+ 
+Weights start small and random, scaled by 1/sqrt(inputs) so signals do not grow or
+fade as they pass through the layers. ReLU uses sqrt(2/inputs) (He initialisation)
+because it sets about half its inputs to zero, so needs larger starting weights to
+keep the signal the same size. Biases start at zero.
+ 
+3. Loss
+Mean squared error (MSE): the average of (prediction - target)^2 over every angle in
+every sample. It suits regression: errors cannot cancel out, large mistakes cost more
+than small ones, and its derivative is simple. 0 means a perfect match.
+ 
+4. Backpropagation
+backward() uses the chain rule to find how the loss changes with every weight and
+bias, starting from the output error and moving back one layer at a time:
+    dLoss/dW = (layer input)^T x delta,   dLoss/db = sum of delta
+then passes delta back through W and multiplies by the activation's derivative.
+These gradients are what the training method uses to update the weights.
+ 
+5. Saving and loading
+save_model() stores every layer's weights and biases, plus the activation used, in
+one .npz file, so the trained network can be reloaded with load_model() and used
+without retraining.
+ 
