@@ -815,4 +815,22 @@ Functions:
   plot_predicted_vs_target()   target against network for all joints
   plot_joint_errors()          error per joint
   plot_poses()                 3D spider, target against network
+
+
+OVERALL REFLECTION AND IMPROVEMENTS
+===================================
+
+1. Reflection
+The network accurately replicates this gait, with an average error of about 0.37
+degrees and all angles staying within the joint limits. However, since it relies
+solely on the phase as input, it cannot generate different gaits.
+
+2. Possible improvements
+  - Train on various GA gaits and include additional inputs like walking speed or
+    turning direction, allowing the network to adjust its stride rather than just
+    mimic one gait.
+  - Implement a more challenging test with multiple runs: withhold an entire gait or
+    a block of phases (the halfway test points are too easy, because they come from
+    the same interpolation as the training data) and run the experiments across
+    several random seeds instead of just one. 
  
