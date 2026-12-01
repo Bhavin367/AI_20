@@ -1,5 +1,141 @@
 GENETIC ALGORITHM
 ==================
+FITNESS FUNCTION (fitness.py)
+
+ASSUMPTIONS
+1. A genome is one full gait cycle: 4 frames x 8 legs x 3 joints = 96 genes, in
+   degrees (see chromosome encoding). The fitness function scores the whole cycle,
+   not a single pose.
+2. The spider model, leg segment lengths (coxa 1.2, femur 0.7, tibia 1.0), mount
+   angles, coxa elevation (30 degrees) and ground height (z = -0.7) are the ones
+   listed in the chromosome encoding assumptions and stored in config.py.
+3. The legs walk in an alternating tetrapod gait: two groups of four legs take turns
+   stepping.
+       Group A: L1, L3, R4, R2
+       Group B: L2, L4, R3, R1
+   Group B does what group A did half a cycle (2 frames) earlier. Each leg is in the
+   air for one quarter of the cycle (1 frame) and on the ground for the rest.
+4. The body is rigid, sits at z = 0 and walks straight forwards along +x.
+5. Foot positions come from a simplified geometric model with no physics (no
+   momentum, mass or friction). The brief says full physics is not required.
+6. Distances in the model are around 1 but angles are tens of degrees, so distance
+   errors are multiplied by 100 (DIST_SCALE) so they matter as much as angle errors.
+7. The weights in config.py (w_limit, w_sym, w_ground, w_lift, w_stride, w_slip)
+   decide how much each rule counts.
+
+
+EXPLANATION
+1. Overall score
+Six rules each return a cost: 0 when the rule is satisfied, growing the more it is
+broken. total_cost() multiplies each cost by its weight and adds them together.
+fitness() returns 1 / (1 + total_cost), so a perfect gait scores 1.0 and a badly
+broken one scores close to 0.
+
+The GA maximises fitness but a cost is better when lower, so 1 / (1 + cost) flips it
+and keeps every score between 0 and 1. Every cost is a squared distance, so one big
+mistake is punished much more than several small ones.
+
+2. Walking pattern
+SWING and STANCE are True/False tables with one row per frame and one column per
+leg. They say which feet should be in the air and which on the ground, and the rules
+below only check the feet they apply to. STANCE_START and STANCE_END store the frame
+where each foot lands and the frame where it lifts off. The last frame loops back to
+the first.
+
+At most one group is in the air at a time, so at least 4 feet are always on the
+ground and each group has two legs on each side. This keeps the body supported
+without needing a separate balance rule.
+
+3. Forward kinematics
+foot_positions() converts the joint angles into the (x, y, z) position of every foot
+in every frame. Seen from above, a leg points in the direction (base angle + coxa
+angle). Seen from the side, each segment tilts up or down: the coxa by its fixed 30
+degrees, the femur by that plus the femur angle, and the tibia by that plus the tibia
+angle. Adding the three segments gives how far out the foot reaches and how high it
+is. Angles are converted from degrees to radians inside this function.
+
+Four of the rules need to know where the feet are, and the angles alone cannot say
+that.
+
+4. Rule 1: joint limits (limit_cost)
+Every angle must stay within its cap: coxa +/-45.8, femur +/-68.8 and tibia +/-85.9
+degrees (the limits in config.py, converted from radians by chrom_encode). An angle
+inside its range costs 0 and an angle outside costs the squared distance past the
+limit.
+
+Genomes start inside the limits, but crossover and mutation can push angles outside
+them, so this rule keeps the gait physically possible.
+
+5. Rule 2: left/right symmetry (sym_cost)
+In a tetrapod gait a left leg and its right partner (L1 and R1, and so on) are in
+opposite groups, so a right leg should do what its left partner did half a cycle
+earlier, mirrored. The cost is the squared difference between each left leg and its
+shifted, mirrored right partner. MIRROR = [-1, 1, 1] negates the coxa (it swings the
+leg sideways, so the mirror image swings the opposite way) and leaves the femur and
+tibia unchanged (they bend the leg up and down). The right legs are stored R4 to R1,
+so they are reversed to line up with L1 to L4.
+
+A plain left-equals-right rule would make both sides move together and stop the legs
+from alternating. Comparing with a half-cycle delay keeps the gait symmetric while
+letting the two sides step at different times.
+
+6. Rule 3: feet on the ground (ground_cost)
+During stance, the foot height must equal ground_z. A foot that is too high (not
+touching) or too low (through the floor) costs the squared difference.
+
+A pushing foot has to touch the ground. Penalising both directions stops the GA from
+pushing feet through the floor.
+
+7. Rule 4: feet lifted during swing (lift_cost)
+During swing, the foot must be between 0.2 and 0.5 above the ground. Below that it
+would drag along the floor and above it the leg is waving in the air. Anywhere inside
+the band costs 0.
+
+Without this rule the robot could score well by standing still with all feet down.
+The free band gives the GA freedom in how it lifts the foot.
+
+8. Rule 5: stride length (stride_length, stride_cost)
+During stance a foot is planted, so as it moves backwards relative to the body, the
+body moves forwards. The stride of a leg is how far its foot moves backwards between
+landing and lifting off. Each leg must reach at least 0.5 (config.stride). A longer
+stride costs nothing and a shorter one, or stepping backwards, costs the squared
+shortfall.
+
+Rule 4 makes the legs lift and this rule makes them push, so the robot cannot lift
+and lower its feet in the same place.
+
+9. Rule 6: no foot slipping (slip_cost)
+The body is rigid, so when it moves forward every planted foot must move backwards by
+the same amount and none should move sideways. For each step from one frame to the
+next, the average backward movement of the feet that stay on the ground is taken as
+how far the body moved. A foot that moves more, less or sideways compared with that
+is slipping, and the squared difference is the cost. The last frame is compared with
+the first so the loop is included.
+
+Without this rule the legs could use different stride lengths and drag their feet.
+It also pushes the robot to walk straight.
+
+10. Weights and trade-offs
+The weights decide which rule wins when rules disagree. Some rules pull against each
+other, such as a long stride against the joint limits, or symmetry against lifting.
+
+11. Limitations
+The fitness function does not model physics or momentum, and foot positions come
+from a simplified model. Balance comes from the gait pattern (at least 4 feet down)
+and not from a centre-of-mass check. The body is assumed to walk straight forward, so
+turning is not rewarded, and the stepping order is fixed so the GA only optimises
+the joint angles.
+
+Functions:
+  limit_cost()      cost of angles outside their caps
+  sym_cost()        cost of left/right legs not mirroring each other
+  foot_positions()  joint angles -> foot (x, y, z) in every frame
+  ground_cost()     cost of stance feet not touching the ground
+  lift_cost()       cost of swing feet outside the lift band
+  stride_cost()     cost of strides shorter than required
+  slip_cost()       cost of planted feet sliding
+  total_cost()      weighted sum of all six costs
+  fitness()         1 / (1 + total_cost)
 
 FULL GENOME IMPLEMENTATION (ga_op.py)
 ======================================
@@ -159,7 +295,6 @@ Our design choices:
  
  
 EXPLANATION
------------
 One chromosome is one full gait cycle: 4 frames x 8 legs x 3 joints = 96 genes,
 stored flat, frame after frame (genes 0-23 = frame 0, 24-47 = frame 1, and so on).
 Each block of 24 genes is one pose in the format the spider model takes.
@@ -186,10 +321,8 @@ Functions:
   from_frames()          the reverse
  
  NEURAL NETWORK (neuralnetwork.py)
-=================================
  
 ASSUMPTIONS
------------
 1. The network learns one gait: given a moment in the walk cycle, it outputs the 24
    joint angles for that moment.
 2. The gait is cyclic: the last key frame blends straight back into the first.
@@ -208,7 +341,6 @@ ASSUMPTIONS
  
  
 EXPLANATION
------------
 1. Data
 The GA only gives a few key frames (4 in our encoding), which is far too few to train
 on. make_dataset() creates 300 evenly spaced points (phases) across one cycle and
