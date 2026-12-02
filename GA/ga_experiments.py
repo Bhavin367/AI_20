@@ -1,3 +1,4 @@
+import os
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -50,7 +51,7 @@ def main():
     plt.legend()
     plt.grid(True, alpha=0.3)
     plt.tight_layout()
-    plt.savefig("images/ga_ablation.png", dpi=150)
+    plt.savefig(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "images", "ga_ablation.png"), dpi=150)   # images/ is in the main folder
     print("saved ga_ablation.png")
 
     if plt.get_backend().lower() != "agg":
